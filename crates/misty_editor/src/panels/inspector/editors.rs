@@ -1222,9 +1222,15 @@ pub fn add_component_button(ui: &mut Ui, state: &mut EditorState, e: Entity) {
             });
         });
 
-    let clicked_outside = ui.input(|i| i.pointer.any_pressed())
-        && !area.response.contains_pointer()
-        && !resp.contains_pointer();
+    // Where the press happened, by rectangle. `contains_pointer()` can be false over the popup
+    // in the full editor (another layer's widget hides the popup's own response from the hit
+    // test), which closed the popup when you clicked its search field.
+    let clicked_outside = ui.input(|i| {
+        i.pointer.any_pressed()
+            && i.pointer.press_origin().is_some_and(|p| {
+                !area.response.rect.expand(2.0).contains(p) && !resp.interact_rect.contains(p)
+            })
+    });
     if let Some(name) = chosen {
         state.push(Action::AddComponent(name));
     }

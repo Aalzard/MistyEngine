@@ -280,20 +280,14 @@ fn clip_field(ui: &mut Ui, id: &str, clips: &[String], clip: &mut Option<String>
         .as_deref()
         .map(clip_name)
         .unwrap_or_else(|| tr!("None (Audio Clip)"));
-    let slot = egui::ComboBox::from_id_salt(id)
+    let slot = super::asset_list::combo(id)
         .selected_text(mixed::text(
             "clip",
             format!("{} {current}", crate::state::AUDIO_ICON),
         ))
         .show_ui(ui, |ui| {
-            ch |= ui
-                .selectable_value(clip, None, tr!("None (Audio Clip)"))
-                .changed();
-            for c in clips {
-                ch |= ui
-                    .selectable_value(clip, Some(c.clone()), clip_name(c))
-                    .changed();
-            }
+            let none = tr!("None (Audio Clip)");
+            ch |= super::asset_list::show(ui, clip, &none, clips, clip_name);
         })
         .response;
     if let Some(path) = slot.dnd_release_payload::<AssetPayload>()
@@ -408,7 +402,16 @@ pub fn audio_source(ui: &mut Ui, state: &mut EditorState, e: Entity) -> bool {
             (tr!("Loop"), "loop", &mut a.looping),
         ] {
             prop_label(ui, label);
-            ch |= mixed::checkbox(ui, key, flag, "").changed();
+            let r = mixed::checkbox(ui, key, flag, "");
+            // On by default (like Unity), so a new source with a clip plays as soon as Play starts.
+            let r = if key == "play_on_awake" {
+                r.on_hover_text(tr!(
+                    "Plays the clip when Play mode starts, or when the object is switched on. Turn it off to start the sound from a script or Timeline instead."
+                ))
+            } else {
+                r
+            };
+            ch |= r.changed();
             ui.end_row();
         }
         prop_label(ui, tr!("Priority"));
