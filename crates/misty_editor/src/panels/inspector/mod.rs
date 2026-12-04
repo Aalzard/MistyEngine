@@ -3,6 +3,7 @@
 
 pub(crate) mod anim;
 mod animator;
+pub(crate) mod asset_list;
 mod audio_editors;
 mod call_methods;
 pub(crate) mod card;
@@ -978,6 +979,34 @@ mod tests {
             ["Transform", "Camera", "Audio Listener", "Light"]
         );
         assert!(!h.state().inspector_add_open, "popup closes after choosing");
+    }
+
+    /// A tester saw the Add Archetype popup vanish when they clicked its search field.
+    #[test]
+    fn add_component_popup_stays_open_when_search_is_clicked() {
+        let mut s = state();
+        let cam = s.scene.roots()[0];
+        s.selection.set(cam);
+        let mut h = Harness::builder()
+            .with_size([400.0, 1000.0])
+            .build_ui_state(|ui, s: &mut EditorState| show(ui, s), s);
+        h.run();
+        h.get_by_label("Add Archetype").click();
+        h.run();
+        // The popup's search field is the focused text box.
+        h.get_all_by_role(egui::accesskit::Role::TextInput)
+            .find(|n| n.is_focused())
+            .expect("focused search field")
+            .click();
+        h.run();
+        assert!(
+            h.state().inspector_add_open,
+            "clicking the search field keeps it open"
+        );
+        assert!(h.query_by_label("Light").is_some());
+        h.event(egui::Event::Text("Light".into()));
+        h.run();
+        assert!(h.query_by_label("Light").is_some());
     }
 
     /// A project with "Assets/Crate.prefab" and one linked instance (selected).

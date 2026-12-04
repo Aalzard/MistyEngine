@@ -473,6 +473,47 @@ fn clicking_the_real_ui_advances_steps() {
     assert!(h.state().s.tutorials.run.is_none());
 }
 
+/// In the full editor layout, clicking the Add Archetype search field keeps the popup open.
+#[test]
+fn add_archetype_search_click_in_full_layout() {
+    let mut s = state("add_search");
+    let cam = s.scene.roots()[0];
+    s.selection.set(cam);
+    let mut h = harness(s);
+    h.run_steps(3);
+    h.get_by_label("Add Archetype").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Light").is_some(), "popup open");
+    h.get_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|n| n.is_focused())
+        .expect("focused search field")
+        .click();
+    h.run_steps(2);
+    assert!(
+        h.state().s.inspector_add_open,
+        "still open after clicking search"
+    );
+    assert!(h.query_by_label("Light").is_some(), "list still shown");
+    // A click somewhere else still closes it.
+    let pos = egui::pos2(700.0, 500.0);
+    h.event(egui::Event::PointerMoved(pos));
+    h.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    h.run_steps(1);
+    h.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Default::default(),
+    });
+    h.run_steps(2);
+    assert!(!h.state().s.inspector_add_open, "a click outside closes it");
+}
+
 /// Menu targets: open each menu path by clicking it and check every entry is drawn.
 #[test]
 fn menu_targets_exist() {

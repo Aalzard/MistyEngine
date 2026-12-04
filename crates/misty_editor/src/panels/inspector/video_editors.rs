@@ -103,15 +103,10 @@ fn clip_slot(ui: &mut Ui, list: &[String], value: &mut Option<String>) -> bool {
     let mut ch = false;
     let none = "None (Video Clip)";
     let current = value.as_deref().map(misty_engine::scene::clip_name);
-    let slot = egui::ComboBox::from_id_salt("video_clip")
+    let slot = super::asset_list::combo("video_clip")
         .selected_text(format!("{ICON} {}", current.as_deref().unwrap_or(none)))
         .show_ui(ui, |ui| {
-            ch |= ui.selectable_value(value, None, none).changed();
-            for t in list {
-                ch |= ui
-                    .selectable_value(value, Some(t.clone()), misty_engine::scene::clip_name(t))
-                    .changed();
-            }
+            ch |= super::asset_list::show(ui, value, none, list, misty_engine::scene::clip_name);
         })
         .response;
     if let Some(p) = slot.dnd_release_payload::<crate::panels::AssetPayload>()
