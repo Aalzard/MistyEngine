@@ -1147,9 +1147,25 @@ pub fn add_component_button(ui: &mut Ui, state: &mut EditorState, e: Entity) {
     let mut chosen = None;
     let mut chosen_script: Option<String> = None;
     let mut new_script = false;
+    // One fixed size, wherever the button sits: below the button when there's room, otherwise
+    // above it (a tester saw the list shrink when many archetypes pushed the button down).
+    let screen = ui.ctx().content_rect();
+    let (list_h, below) = add_popup_layout(screen, resp.rect);
+    let (pos, pivot) = match below {
+        true => (
+            resp.rect.left_bottom() + egui::vec2(0.0, 2.0),
+            egui::Align2::LEFT_TOP,
+        ),
+        false => (
+            resp.rect.left_top() - egui::vec2(0.0, 2.0),
+            egui::Align2::LEFT_BOTTOM,
+        ),
+    };
     let area = egui::Area::new(egui::Id::new("add_component_popup"))
         .order(egui::Order::Foreground)
-        .fixed_pos(resp.rect.left_bottom() + egui::vec2(0.0, 2.0))
+        .pivot(pivot)
+        .fixed_pos(pos)
+        .constrain(false)
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(resp.rect.width());
@@ -1159,7 +1175,9 @@ pub fn add_component_button(ui: &mut Ui, state: &mut EditorState, e: Entity) {
                 ui.separator();
                 // The list scrolls under the search field so it never runs off screen.
                 egui::ScrollArea::vertical()
-                    .max_height(360.0)
+                    .max_height(list_h)
+                    .min_scrolled_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let needle = search.to_lowercase();
                         let mut last_cat = "";
@@ -1257,6 +1275,27 @@ pub fn add_component_button(ui: &mut Ui, state: &mut EditorState, e: Entity) {
         search.clear();
     }
     ui.data_mut(|d| d.insert_temp(search_id, search));
+}
+
+/// Height of the Add Archetype list.
+pub(crate) const ADD_POPUP_LIST_H: f32 = 360.0;
+/// Search field, separator and frame around the list.
+const ADD_POPUP_CHROME_H: f32 = 52.0;
+
+/// List height and side (true = below) for the Add Archetype popup under/over `button`: always
+/// the full height when either side has room, else the roomier side, filled.
+pub(crate) fn add_popup_layout(screen: egui::Rect, button: egui::Rect) -> (f32, bool) {
+    let need = ADD_POPUP_LIST_H + ADD_POPUP_CHROME_H;
+    let below = screen.bottom() - button.bottom() - 4.0;
+    let above = button.top() - screen.top() - 4.0;
+    if below >= need {
+        return (ADD_POPUP_LIST_H, true);
+    }
+    if above >= need {
+        return (ADD_POPUP_LIST_H, false);
+    }
+    let room = below.max(above);
+    ((room - ADD_POPUP_CHROME_H).max(80.0), below >= above)
 }
 
 /// "moveSpeed" / "move_speed" → "Move Speed".

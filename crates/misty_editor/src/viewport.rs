@@ -34,6 +34,8 @@ pub struct Gpu {
     pub color_filter: misty_engine::render::color_filter::ColorFilter,
     pub scene: Viewport,
     pub game: Viewport,
+    /// The selected camera's picture-in-picture preview in the Scene view.
+    pub camera_preview: Viewport,
     /// Game view cameras with a partial Viewport Rect (split screen, picture in picture).
     pub split: misty_engine::split_screen::SplitScreen,
     /// [`misty_engine::quality::generation`] the renderer was set up for.
@@ -174,6 +176,7 @@ impl Gpu {
             color_filter: Default::default(),
             scene: Viewport::default(),
             game: Viewport::default(),
+            camera_preview: Viewport::default(),
             split: Default::default(),
             quality: u64::MAX,
             filter: wgpu::FilterMode::Linear,
@@ -252,6 +255,8 @@ impl Gpu {
 pub enum ViewId {
     Scene,
     Game,
+    /// The selected camera's preview in a corner of the Scene view.
+    CameraPreview,
 }
 
 impl Gpu {
@@ -268,6 +273,7 @@ impl Gpu {
             match view {
                 ViewId::Scene => "Editor.SceneView",
                 ViewId::Game => "Editor.GameView",
+                ViewId::CameraPreview => "Editor.CameraPreview",
             },
             misty_engine::profiler::Category::Rendering
         );
@@ -287,10 +293,12 @@ impl Gpu {
         self.renderer.set_view_label(match view {
             ViewId::Scene => "Scene",
             ViewId::Game => "Game",
+            ViewId::CameraPreview => "Camera Preview",
         });
         let vp = match view {
             ViewId::Scene => &mut self.scene,
             ViewId::Game => &mut self.game,
+            ViewId::CameraPreview => &mut self.camera_preview,
         };
         let size = (size_px[0].max(1), size_px[1].max(1));
         // Quality ▸ Upscaling renders the scene smaller and rebuilds this size temporally; a
@@ -328,7 +336,7 @@ impl Gpu {
         }
         let target = vp.target.as_ref().expect("target created above");
         // The Scene view shares the Game view's Misty GI clipmaps when its camera is near.
-        target.set_misty_gi_secondary(matches!(view, ViewId::Scene));
+        target.set_misty_gi_secondary(matches!(view, ViewId::Scene | ViewId::CameraPreview));
         // The views draw what is ready and swap the rest in as the background queues finish
         // it (new shader variants, models, textures). Material previews do the same and are
         // redrawn once their loads finish; bakes, which render through the same renderer,
@@ -389,6 +397,7 @@ impl Gpu {
         let vp = match view {
             ViewId::Scene => &self.scene,
             ViewId::Game => &self.game,
+            ViewId::CameraPreview => &self.camera_preview,
         };
         let target = vp.target.as_ref()?;
         let (w, h) = target.output_size();

@@ -78,6 +78,33 @@ pub fn icon_objects(scene: &Scene) -> Vec<Entity> {
         .collect()
 }
 
+/// Active empty objects: nothing but a Transform (folders excluded). The Scene view marks them
+/// with a small axis cross so they stay visible when something else is selected.
+pub fn empty_objects(scene: &Scene) -> Vec<Entity> {
+    scene
+        .walk()
+        .into_iter()
+        .map(|(e, _)| e)
+        .filter(|&e| is_empty_object(scene, e) && scene.active_in_hierarchy(e))
+        .collect()
+}
+
+/// Only a Transform (an older file's stale component names make it count as not empty).
+pub fn is_empty_object(scene: &Scene, e: Entity) -> bool {
+    if scene
+        .world
+        .get::<&misty_engine::scene::HierarchyFolder>(e)
+        .is_ok()
+    {
+        return false;
+    }
+    scene
+        .game_object(e)
+        .component_order
+        .iter()
+        .all(|n| n == "Transform")
+}
+
 /// Object under the cursor: icons first (closest on screen, hit area sized like the drawn
 /// icon), then the nearest mesh hit.
 pub fn pick(
@@ -87,8 +114,13 @@ pub fn pick(
     at: Pos2,
     icons: &IconSettings,
 ) -> Option<Entity> {
+    let empties = match icons.empties {
+        true => empty_objects(scene),
+        false => Vec::new(),
+    };
     let icon = icon_objects(scene)
         .into_iter()
+        .chain(empties)
         .filter_map(|e| {
             let w = scene.world_position(e);
             let radius = icons.side(camera.position, w) * (2.0 / 3.0);
@@ -302,5 +334,43 @@ mod tests {
             pick(&scene, &camera, rect, pos2(5.0, 5.0), &Default::default()),
             None
         );
+    }
+
+    /// Empty objects (only a Transform) stay clickable when not selected, through their small
+    /// axis cross; the Gizmos ▸ Show Empties toggle turns that off.
+    #[test]
+    fn empty_objects_are_listed_and_clickable() {
+        let mut scene = Scene::new("t");
+        let empty = scene.spawn("Spawn Point", None);
+        let cube = scene.spawn("Cube", None);
+        scene.add(cube, MeshFilter::primitive(PrimitiveMesh::Cube));
+        scene.add(cube, MeshRenderer::default());
+        scene.set_transform(cube, Transform::from_position(Vec3::new(3.0, 0.0, 0.0)));
+        let folder = scene.spawn("Folder", None);
+        let _ = scene
+            .world
+            .insert_one(folder, misty_engine::scene::HierarchyFolder::default());
+        let found = empty_objects(&scene);
+        assert!(found.contains(&empty));
+        assert!(!found.contains(&cube) && !found.contains(&folder));
+
+        let camera = Camera {
+            position: Vec3::new(0.0, 0.0, -10.0),
+            rotation: Quat::IDENTITY,
+            projection: Projection::Perspective { fov_y: 60.0 },
+            near: 0.1,
+            far: 100.0,
+        };
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
+        let mut icons = IconSettings::default();
+        assert!(icons.empties, "on by default");
+        assert_eq!(
+            pick(&scene, &camera, rect, rect.center(), &icons),
+            Some(empty)
+        );
+        icons.empties = false;
+        assert_eq!(pick(&scene, &camera, rect, rect.center(), &icons), None);
+        scene.game_object_mut(empty).active = false;
+        assert!(empty_objects(&scene).is_empty(), "inactive empties hide");
     }
 }

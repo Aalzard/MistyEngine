@@ -21,6 +21,11 @@ pub struct IconSettings {
     pub color: [u8; 3],
     /// Icons shrink with distance from the Scene camera.
     pub three_d: bool,
+    /// Empty objects (only a Transform) show a small axis cross, selected or not, and can be
+    /// clicked. Without it an empty is invisible until picked in the Hierarchy.
+    pub empties: bool,
+    /// A selected camera shows what it sees in a corner of the Scene view.
+    pub camera_preview: bool,
 }
 
 impl Default for IconSettings {
@@ -29,6 +34,8 @@ impl Default for IconSettings {
             size: 1.0,
             color: [255; 3],
             three_d: false,
+            empties: true,
+            camera_preview: true,
         }
     }
 }
@@ -75,6 +82,14 @@ pub fn menu(ui: &mut Ui, s: &mut IconSettings) {
             ui.label("3D Icons");
             ui.checkbox(&mut s.three_d, "")
                 .on_hover_text("Icons shrink with distance");
+            ui.end_row();
+            ui.label("Show Empties");
+            ui.checkbox(&mut s.empties, "")
+                .on_hover_text("Draw a small cross on objects with only a Transform");
+            ui.end_row();
+            ui.label("Camera Preview");
+            ui.checkbox(&mut s.camera_preview, "")
+                .on_hover_text("Show what the selected camera sees in a corner of the Scene view");
             ui.end_row();
         });
 }

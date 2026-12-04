@@ -346,6 +346,7 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
             );
+            camera_preview(ui, rect, state, gpu);
         }
         None => {
             ui.painter()
@@ -546,6 +547,9 @@ fn grid_plane(cam: &SceneCamera) -> GridPlane {
 /// Billboard icons for cameras and lights (objects without a mesh).
 fn draw_icons(ui: &Ui, rect: Rect, state: &EditorState, camera: &misty_engine::camera::Camera) {
     let painter = ui.painter().with_clip_rect(rect);
+    if state.scene_view.icons.empties {
+        draw_empties(&painter, rect, state, camera);
+    }
     for e in picking::icon_objects(&state.scene) {
         let Some(p) = picking::to_screen(camera, rect, state.scene.world_position(e)) else {
             continue;
@@ -571,6 +575,146 @@ fn draw_icons(ui: &Ui, rect: Rect, state: &EditorState, camera: &misty_engine::c
                     color,
                 );
             }
+        }
+    }
+}
+
+/// The camera whose preview the Scene view shows: the one selected object, when it has an
+/// enabled Camera (Unity's Camera Preview), outside Prefab Mode.
+pub(crate) fn previewed_camera(state: &EditorState) -> Option<misty_engine::hecs::Entity> {
+    if !state.scene_view.icons.camera_preview || crate::prefab_mode::active(state) {
+        return None;
+    }
+    let e = state.selection.active()?;
+    if state.selection.list().len() != 1 || !state.scene.active_in_hierarchy(e) {
+        return None;
+    }
+    state
+        .scene
+        .world
+        .get::<&misty_engine::scene::Camera>(e)
+        .is_ok_and(|c| c.enabled)
+        .then_some(e)
+}
+
+/// Where the preview goes: the bottom-right corner, about a quarter of the view wide, shaped
+/// like the Game view (16:9 before it has drawn). `None` when the view is too small.
+pub(crate) fn preview_rect(view: Rect, game_px: glam::Vec2) -> Option<Rect> {
+    let aspect = match game_px.x > 0.0 && game_px.y > 0.0 {
+        true => (game_px.x / game_px.y).clamp(0.25, 4.0),
+        false => 16.0 / 9.0,
+    };
+    let margin = 10.0;
+    let mut w = (view.width() * 0.28).clamp(160.0, 420.0);
+    let mut h = w / aspect;
+    // Tall views of a wide camera, or the other way: keep it inside a third of the height.
+    if h > view.height() * 0.4 {
+        h = view.height() * 0.4;
+        w = h * aspect;
+    }
+    if w + margin * 2.0 > view.width() || h + margin * 2.0 + 18.0 > view.height() || w < 60.0 {
+        return None;
+    }
+    Some(Rect::from_min_size(
+        pos2(view.right() - margin - w, view.bottom() - margin - h),
+        vec2(w, h),
+    ))
+}
+
+/// Picture-in-picture of what the selected camera sees, so a camera can be placed without
+/// splitting the layout to look at the Game view.
+fn camera_preview(ui: &Ui, view: Rect, state: &mut EditorState, gpu: &mut Gpu) {
+    let Some(e) = previewed_camera(state) else {
+        return;
+    };
+    let Some(r) = preview_rect(view, state.game_view.screen_px) else {
+        return;
+    };
+    misty_engine::profile_scope!("SceneView.CameraPreview");
+    let Some(game) = misty_engine::render_scene::GameView::cached_for(
+        &state.scene,
+        &state.assets,
+        &mut state.preview_draws,
+        e,
+    ) else {
+        return;
+    };
+    // The Scene view's debug draw modes are for the Scene view only.
+    gpu.renderer.set_cascade_debug(false);
+    gpu.renderer
+        .set_vsm_debug(misty_engine::render::VsmDebug::Off);
+    let ppp = ui.ctx().pixels_per_point();
+    let size = [(r.width() * ppp) as u32, (r.height() * ppp) as u32];
+    let frame = game.frame();
+    let texture = gpu.render(ViewId::CameraPreview, size, Some(&frame), &game.effects);
+    // Its own layer, above the view's icons and handles, below menus and popups.
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("scene_camera_preview"));
+    let painter = ui.ctx().layer_painter(layer).with_clip_rect(view);
+    let outer = r.expand(2.0);
+    painter.rect_filled(outer, 3.0, Color32::from_black_alpha(200));
+    painter.image(
+        texture,
+        r,
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    let name = state.scene.name(e).to_string();
+    let label = pos2(r.left(), r.top() - 4.0);
+    let font = FontId::proportional(12.0);
+    let galley = painter.layout_no_wrap(name, font, Color32::from_gray(230));
+    let bg = Rect::from_min_size(
+        label - vec2(0.0, galley.size().y + 2.0),
+        galley.size() + vec2(8.0, 2.0),
+    );
+    painter.rect_filled(bg, 3.0, Color32::from_black_alpha(200));
+    painter.galley(bg.min + vec2(4.0, 1.0), galley, Color32::from_gray(230));
+}
+
+/// Small axis crosses (red X, green Y, blue Z) on empty objects, so an empty parent stays visible
+/// after something else is selected. Selected empties draw orange (the move handle sits on top).
+fn draw_empties(
+    painter: &egui::Painter,
+    rect: Rect,
+    state: &EditorState,
+    camera: &misty_engine::camera::Camera,
+) {
+    let icons = &state.scene_view.icons;
+    for e in picking::empty_objects(&state.scene) {
+        let at = state.scene.world_position(e);
+        let Some(center) = picking::to_screen(camera, rect, at) else {
+            continue;
+        };
+        let half = icons.side(camera.position, at) * 0.4;
+        let rot = state
+            .scene
+            .world_matrix(e)
+            .to_scale_rotation_translation()
+            .1;
+        let selected = state.selection.contains(e);
+        let axes = [
+            (glam::Vec3::X, Color32::from_rgb(220, 70, 70)),
+            (glam::Vec3::Y, Color32::from_rgb(110, 200, 80)),
+            (glam::Vec3::Z, Color32::from_rgb(80, 130, 230)),
+        ];
+        for (axis, color) in axes {
+            // The axis's screen direction (a short world step), drawn at a fixed pixel length.
+            let step = (at - camera.position).length().max(0.01) * 0.01;
+            let Some(tip) = picking::to_screen(camera, rect, at + rot * axis * step) else {
+                continue;
+            };
+            let dir = (tip - center).normalized();
+            if !dir.x.is_finite() || !dir.y.is_finite() {
+                continue;
+            }
+            let color = if selected {
+                Color32::from_rgb(255, 160, 40)
+            } else {
+                color.gamma_multiply(0.85)
+            };
+            painter.line_segment(
+                [center - dir * half, center + dir * half],
+                egui::Stroke::new(1.5, color),
+            );
         }
     }
 }
@@ -1521,5 +1665,49 @@ mod tests {
         let e = h.state().scene.transform(cube).euler();
         assert!(e.y.abs() > 5.0, "rotated about Y: {e:?}");
         assert!(e.x.abs() < 0.1 && e.z.abs() < 0.1, "only Y: {e:?}");
+    }
+
+    /// A selected camera gets a preview in the corner (Unity's Camera Preview); other
+    /// selections, several objects or the toggle off don't.
+    #[test]
+    fn camera_preview_follows_the_selected_camera() {
+        let mut h = harness();
+        let s = h.state_mut();
+        let cam = s
+            .scene
+            .walk()
+            .into_iter()
+            .map(|(e, _)| e)
+            .find(|&e| s.scene.world.get::<&misty_engine::scene::Camera>(e).is_ok())
+            .expect("default scene has a camera");
+        assert_eq!(super::previewed_camera(s), None, "nothing selected");
+        s.selection.set(cam);
+        assert_eq!(super::previewed_camera(s), Some(cam));
+        let other = s.scene.spawn("Other", None);
+        s.selection.set_many(vec![cam, other]);
+        assert_eq!(super::previewed_camera(s), None, "two objects selected");
+        s.selection.set(other);
+        assert_eq!(super::previewed_camera(s), None, "not a camera");
+        s.selection.set(cam);
+        s.scene_view.icons.camera_preview = false;
+        assert_eq!(super::previewed_camera(s), None, "toggle off");
+        // Drawing without a GPU still runs.
+        s.scene_view.icons.camera_preview = true;
+        h.run_steps(2);
+    }
+
+    #[test]
+    fn camera_preview_sits_in_the_corner_shaped_like_the_game_view() {
+        let view = egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1000.0, 600.0));
+        let r = super::preview_rect(view, glam::Vec2::new(1920.0, 1080.0)).unwrap();
+        assert!((r.width() / r.height() - 16.0 / 9.0).abs() < 0.01);
+        assert!(view.contains_rect(r) && r.right() > 900.0 && r.bottom() > 500.0);
+        let square = super::preview_rect(view, glam::Vec2::new(500.0, 500.0)).unwrap();
+        assert!((square.width() - square.height()).abs() < 0.5);
+        // Before the Game view has drawn: 16:9.
+        let r = super::preview_rect(view, glam::Vec2::ZERO).unwrap();
+        assert!((r.width() / r.height() - 16.0 / 9.0).abs() < 0.01);
+        let tiny = egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(120.0, 80.0));
+        assert!(super::preview_rect(tiny, glam::Vec2::ZERO).is_none());
     }
 }
