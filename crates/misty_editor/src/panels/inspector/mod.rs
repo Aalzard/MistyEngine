@@ -1516,4 +1516,110 @@ mod tests {
         let name = step_name(&s, &[cam], "Camera", b.as_ref(), a.as_ref());
         assert!(name.starts_with("Change Camera "), "{name}");
     }
+
+    /// Height of the open Add Archetype popup for the selection in a 400×1000 Inspector, and
+    /// the button's top.
+    fn add_popup_height(s: EditorState) -> (f32, f32) {
+        let mut h = Harness::builder()
+            .with_size([400.0, 1000.0])
+            .build_ui_state(|ui, s: &mut EditorState| show(ui, s), s);
+        h.run();
+        let b = h.get_by_label("Add Archetype");
+        let top = b.rect().top();
+        b.click();
+        h.run();
+        assert!(h.state().inspector_add_open, "popup open (button at {top})");
+        let height = h
+            .ctx
+            .memory(|m| m.area_rect(egui::Id::new("add_component_popup")))
+            .expect("popup drawn")
+            .height();
+        (height, top)
+    }
+
+    /// A tester saw the Add Archetype list get smaller when many archetypes pushed the button
+    /// down the Inspector: it is the same size either way (it opens upwards when needed).
+    #[test]
+    fn add_archetype_popup_keeps_its_size_with_many_archetypes() {
+        let mut s = state();
+        let e = s.scene.spawn("Lonely", None);
+        s.selection.set(e);
+        let (few, few_top) = add_popup_height(s);
+
+        let mut s = state();
+        let e = s.scene.spawn("Busy", None);
+        for name in ["Box Collider", "Rigidbody"] {
+            assert!(s.scene.add_by_name(e, name), "{name}");
+        }
+        s.selection.set(e);
+        let (many, many_top) = add_popup_height(s);
+        assert!(
+            few_top < 300.0 && many_top > 600.0 && many_top < 980.0,
+            "button at {few_top} / {many_top}"
+        );
+        assert!(
+            (few - many).abs() < 1.0,
+            "popup {few} tall with few archetypes, {many} with many"
+        );
+        assert!(few > crate::panels::inspector::editors::ADD_POPUP_LIST_H);
+    }
+
+    #[test]
+    fn add_popup_opens_upwards_near_the_bottom() {
+        use editors::{ADD_POPUP_LIST_H, add_popup_layout};
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 900.0));
+        let at = |y: f32| egui::Rect::from_min_size(egui::pos2(10.0, y), egui::vec2(230.0, 24.0));
+        assert_eq!(
+            add_popup_layout(screen, at(100.0)),
+            (ADD_POPUP_LIST_H, true)
+        );
+        assert_eq!(
+            add_popup_layout(screen, at(800.0)),
+            (ADD_POPUP_LIST_H, false)
+        );
+        // A short window: the roomier side, filled.
+        let short = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+        let (h, below) = add_popup_layout(short, at(40.0));
+        assert!(below && (80.0..ADD_POPUP_LIST_H).contains(&h));
+    }
+
+    /// The popup remembered its size from the last time it was open: after a search had
+    /// filtered the list (while adding archetypes one by one) it reopened small and stayed
+    /// small. It now always opens at full size.
+    #[test]
+    fn add_archetype_popup_reopens_full_size_after_a_search() {
+        let mut s = state();
+        let e = s.scene.spawn("Grower", None);
+        s.selection.set(e);
+        let mut h = Harness::builder()
+            .with_size([400.0, 1000.0])
+            .build_ui_state(|ui, s: &mut EditorState| show(ui, s), s);
+        h.run();
+        let popup = |h: &Harness<'_, EditorState>| {
+            h.ctx
+                .memory(|m| m.area_rect(egui::Id::new("add_component_popup")))
+                .expect("popup drawn")
+                .height()
+        };
+        h.get_by_label("Add Archetype").click();
+        h.run();
+        let first = popup(&h);
+        for word in ["Rigidbody", "Box Collider"] {
+            h.event(egui::Event::Text(word.into()));
+            h.run();
+            h.get_by_label(word).click();
+            h.run();
+            apply_actions(h.state_mut());
+            h.run();
+            assert!(!h.state().inspector_add_open);
+            h.get_by_label("Add Archetype").click();
+            h.run();
+            assert!(h.state().inspector_add_open);
+        }
+        let later = popup(&h);
+        assert!(
+            (first - later).abs() < 1.0,
+            "popup {first} tall at first, {later} after adding archetypes"
+        );
+    }
 }

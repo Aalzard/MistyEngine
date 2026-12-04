@@ -527,3 +527,59 @@ fn world_builder_targets_are_scoped() {
     assert!(seen.iter().any(|t| t == "panel.World Builder"));
     assert!(world_gen::builders(&h.state().s.scene).is_empty());
 }
+
+/// Add Archetype popup height for an object with `components`, in the full editor layout
+/// (`None` when the button is off screen).
+fn full_layout_add_popup(tag: &str, components: &[&str]) -> Option<(f32, f32)> {
+    let mut s = state(tag);
+    let e = s.scene.spawn("Probe", None);
+    for name in components {
+        assert!(s.scene.add_by_name(e, name), "{name}");
+    }
+    s.selection.set(e);
+    let mut h = harness(s);
+    h.run_steps(3);
+    let b = h.get_by_label("Add Archetype");
+    let top = b.rect().top();
+    if top > 990.0 {
+        return None;
+    }
+    b.click();
+    h.run_steps(3);
+    assert!(
+        h.state().s.inspector_add_open,
+        "popup open (button at {top})"
+    );
+    let height = h
+        .ctx
+        .memory(|m| m.area_rect(egui::Id::new("add_component_popup")))
+        .expect("popup drawn")
+        .height();
+    eprintln!("{tag}: button {top}, popup {height}");
+    Some((height, top))
+}
+
+/// A tester saw the Add Archetype list get smaller on objects with many archetypes (the
+/// button sits lower in the Inspector). Same size wherever the button is.
+#[test]
+fn add_archetype_popup_same_size_in_full_layout() {
+    let (few, _) = full_layout_add_popup("add_few", &[]).unwrap();
+    let mut checked = 0;
+    for (tag, list) in [
+        ("add_two", &["Box Collider", "Rigidbody"][..]),
+        (
+            "add_three",
+            &["Box Collider", "Rigidbody", "Audio Source"][..],
+        ),
+        (
+            "add_four",
+            &["Box Collider", "Rigidbody", "Audio Source", "Light"][..],
+        ),
+    ] {
+        if let Some((many, _)) = full_layout_add_popup(tag, list) {
+            assert!((few - many).abs() < 1.0, "{tag}: {few} vs {many}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 1);
+}
