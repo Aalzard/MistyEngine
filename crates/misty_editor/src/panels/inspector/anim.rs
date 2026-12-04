@@ -98,17 +98,10 @@ pub(super) fn clip_slot(
         .as_deref()
         .map(clip_name)
         .unwrap_or_else(|| "None (Animation Clip)".into());
-    let slot = egui::ComboBox::from_id_salt(id)
+    let slot = super::asset_list::combo(id)
         .selected_text(format!("{CLIP_ICON} {current}"))
         .show_ui(ui, |ui| {
-            ch |= ui
-                .selectable_value(clip, None, "None (Animation Clip)")
-                .changed();
-            for c in clips {
-                ch |= ui
-                    .selectable_value(clip, Some(c.clone()), clip_name(c))
-                    .changed();
-            }
+            ch |= super::asset_list::show(ui, clip, "None (Animation Clip)", clips, clip_name);
         })
         .response;
     if let Some(path) = slot.dnd_release_payload::<crate::panels::AssetPayload>()

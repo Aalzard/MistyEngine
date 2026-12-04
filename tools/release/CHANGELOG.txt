@@ -1,6 +1,26 @@
 Misty Engine changelog
 ======================
 
+0.5.2 - Editor fixes from tester feedback (December 2026)
+--------------------------------------------------------
+
+Includes everything in 0.5.1, which was never published as a release. Full list:
+https://github.com/Aalzard/MistyEngine/blob/main/tools/release/CHANGELOG.txt
+
+Editor
+- Fix: the Add Archetype popup closed when you clicked its search field.
+- Fix: the Add Archetype popup shrank after a filtered search. It now always opens at full
+  size, and opens above the button when there is no room below.
+- Asset pickers with 8 or more items get a search box: Animation, Audio Source, Animator
+  (controller, avatar), Override Controller, Video, Timeline and texture pickers.
+- Audio Source: hover tip that explains Play On Awake.
+- Adding a Nav Mesh Agent to a mesh object sets Base Offset to the distance from the pivot
+  to the mesh bottom, so a Capsule stands on the floor without an empty parent.
+- Empty objects (only a Transform) show a small axis cross in the Scene view and can be
+  clicked. Gizmos > Show Empties turns it off.
+- Selecting a camera shows a picture-in-picture preview of its view in the Scene view
+  corner. Gizmos > Camera Preview turns it off.
+
 0.5.1 - Physics fixes, slopes, rebinding and better rough surfaces (November 2026)
 --------------------------------------------------------------------------------
 

@@ -114,19 +114,13 @@ pub fn override_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
 fn controller_slot(ui: &mut Ui, rel: &str, choices: &[String], value: &mut Option<String>) -> bool {
     let mut ch = false;
     let none = "None (Animator Controller)";
-    let r = egui::ComboBox::from_id_salt(("override_base", rel))
+    let r = super::asset_list::combo(("override_base", rel))
         .selected_text(match value {
             Some(p) => format!("{CONTROLLER_ICON} {}", clip_name(p)),
             None => none.to_owned(),
         })
         .show_ui(ui, |ui| {
-            ch |= ui.selectable_value(value, None, none).changed();
-            for c in choices {
-                ch |= ui
-                    .selectable_value(value, Some(c.clone()), clip_name(c))
-                    .on_hover_text(c)
-                    .changed();
-            }
+            ch |= super::asset_list::show(ui, value, none, choices, clip_name);
         })
         .response;
     if let Some(p) = r.dnd_release_payload::<AssetPayload>()

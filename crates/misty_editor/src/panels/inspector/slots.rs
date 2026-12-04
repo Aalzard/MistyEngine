@@ -31,18 +31,12 @@ pub fn texture_slot(
 ) -> bool {
     let mut ch = false;
     let current = value.as_deref().map(file_name);
-    let slot = egui::ComboBox::from_id_salt(id)
+    let slot = super::asset_list::combo(id)
         .selected_text(format!("🖼 {}", current.as_deref().unwrap_or(NO_TEXTURE)))
         // Leaves room for the colour / strength that often follows on the same row.
         .width((ui.available_width() * 0.55).max(100.0))
         .show_ui(ui, |ui| {
-            ch |= ui.selectable_value(value, None, NO_TEXTURE).changed();
-            for t in textures {
-                ch |= ui
-                    .selectable_value(value, Some(t.clone()), file_name(t))
-                    .on_hover_text(t)
-                    .changed();
-            }
+            ch |= super::asset_list::show(ui, value, NO_TEXTURE, textures, file_name);
         })
         .response;
     if let Some(p) = slot.dnd_release_payload::<AssetPayload>()

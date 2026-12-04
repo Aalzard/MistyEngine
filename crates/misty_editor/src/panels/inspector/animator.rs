@@ -89,18 +89,13 @@ pub fn animator(ui: &mut Ui, state: &mut EditorState, e: Entity) -> bool {
         ui.label("Avatar");
         ui.horizontal(|ui| {
             let none = "None (Avatar)";
-            egui::ComboBox::from_id_salt("animator_avatar")
+            super::asset_list::combo("animator_avatar")
                 .selected_text(match &a.avatar {
                     Some(p) => format!("{} {}", crate::panels::animator::AVATAR_ICON, clip_name(p)),
                     None => none.to_owned(),
                 })
                 .show_ui(ui, |ui| {
-                    ch |= ui.selectable_value(&mut a.avatar, None, none).changed();
-                    for p in &avatars {
-                        ch |= ui
-                            .selectable_value(&mut a.avatar, Some(p.clone()), clip_name(p))
-                            .changed();
-                    }
+                    ch |= super::asset_list::show(ui, &mut a.avatar, none, &avatars, clip_name);
                 });
             create_avatar = ui
                 .small_button("Create")
@@ -160,18 +155,13 @@ fn controller_slot(ui: &mut Ui, controllers: &[String], value: &mut Option<Strin
     let mut ch = false;
     let none = "None (Animator Controller)";
     let current = value.as_deref().map(clip_name);
-    let slot = egui::ComboBox::from_id_salt("animator_controller")
+    let slot = super::asset_list::combo("animator_controller")
         .selected_text(format!(
             "{CONTROLLER_ICON} {}",
             current.as_deref().unwrap_or(none)
         ))
         .show_ui(ui, |ui| {
-            ch |= ui.selectable_value(value, None, none).changed();
-            for c in controllers {
-                ch |= ui
-                    .selectable_value(value, Some(c.clone()), clip_name(c))
-                    .changed();
-            }
+            ch |= super::asset_list::show(ui, value, none, controllers, clip_name);
         })
         .response;
     if let Some(p) = slot.dnd_release_payload::<crate::panels::AssetPayload>()

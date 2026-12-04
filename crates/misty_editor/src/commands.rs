@@ -178,6 +178,9 @@ pub fn apply(s: &mut EditorState, action: Action) -> Option<Action> {
                 for e in targets {
                     if s.scene.add_by_name(e, name) {
                         crate::presets::apply_default(s, e, name);
+                        if name == "Nav Mesh Agent" {
+                            fit_nav_agent_to_mesh(&mut s.scene, e);
+                        }
                     } else {
                         s.console
                             .warn(format!("'{}' already has a {name}.", s.scene.name(e)));
@@ -472,4 +475,79 @@ pub fn selection_bounds(s: &EditorState) -> Option<(Vec3, f32)> {
         .map(|(p, r)| p.distance(center) + r)
         .fold(0.5_f32, f32::max);
     Some((center, radius))
+}
+
+/// A Nav Mesh Agent added to a mesh object stands on the mesh's bottom (like Unity): Base Offset
+/// is set to the distance from the pivot down to the mesh, so a Capsule doesn't sink halfway
+/// into the floor and needs no empty parent. A preset that already set an offset wins.
+pub(crate) fn fit_nav_agent_to_mesh(scene: &mut misty_engine::scene::Scene, e: Entity) {
+    use misty_engine::navigation::NavMeshAgent;
+    if !scene.world.get::<&MeshRenderer>(e).is_ok_and(|r| r.enabled) {
+        return;
+    }
+    let Some(mesh) = scene
+        .world
+        .get::<&MeshFilter>(e)
+        .ok()
+        .and_then(|f| f.mesh.clone())
+    else {
+        return;
+    };
+    let Some((lo, hi)) = misty_engine::models::bounds(&mesh) else {
+        return;
+    };
+    let world =
+        misty_engine::render::culling::Aabb::new(lo, hi).transformed(&scene.world_matrix(e));
+    let offset = scene.world_position(e).y - world.min.y;
+    if !offset.is_finite() || offset <= 0.0 {
+        return;
+    }
+    if let Ok(mut a) = scene.world.get::<&mut NavMeshAgent>(e)
+        && a.base_offset == 0.0
+    {
+        a.base_offset = offset;
+    }
+}
+
+#[cfg(test)]
+mod nav_agent_fit_tests {
+    use misty_engine::navigation::NavMeshAgent;
+    use misty_engine::scene::{MeshFilter, MeshRenderer, PrimitiveMesh, Transform};
+
+    use super::*;
+    use crate::project::ProjectBrowser;
+
+    fn state(tag: &str) -> EditorState {
+        let root = std::env::temp_dir().join(format!("misty_nav_fit_{tag}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        EditorState::new(ProjectBrowser::open(root))
+    }
+
+    fn offset(s: &EditorState, e: Entity) -> f32 {
+        s.scene.world.get::<&NavMeshAgent>(e).unwrap().base_offset
+    }
+
+    /// A tester parented a Capsule under an empty to lift it onto the nav mesh. Adding the
+    /// agent to the Capsule now sets Base Offset to the capsule's half height (scale included).
+    #[test]
+    fn nav_agent_on_a_capsule_stands_on_the_floor() {
+        let mut s = state("capsule");
+        let e = s.scene.spawn("Capsule", None);
+        s.scene
+            .add(e, MeshFilter::primitive(PrimitiveMesh::Capsule));
+        s.scene.add(e, MeshRenderer::default());
+        let mut t = Transform::from_position(Vec3::new(0.0, 1.0, 0.0));
+        t.scale = Vec3::new(1.0, 1.5, 1.0);
+        s.scene.set_transform(e, t);
+        s.selection.set(e);
+        assert!(apply(&mut s, Action::AddComponent("Nav Mesh Agent")).is_none());
+        assert!((offset(&s, e) - 1.5).abs() < 1e-4, "{}", offset(&s, e));
+
+        // No mesh: stays 0 (an empty's pivot is already on the floor).
+        let empty = s.scene.spawn("Empty", None);
+        s.selection.set(empty);
+        apply(&mut s, Action::AddComponent("Nav Mesh Agent"));
+        assert_eq!(offset(&s, empty), 0.0);
+    }
 }
