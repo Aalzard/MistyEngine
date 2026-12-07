@@ -4,7 +4,8 @@
 //! `GetCurrentAnimatorStateInfo(layer)`, `GetNextAnimatorStateInfo(layer)`,
 //! `IsInTransition(layer)`, root motion (`applyRootMotion`, `deltaPosition`, `deltaRotation`,
 //! `velocity`, `ApplyBuiltinRootMotion`), target matching (`MatchTarget`,
-//! `InterruptMatchTarget`, `isMatchingTarget`), `speed` and `enabled`.
+//! `InterruptMatchTarget`, `isMatchingTarget`), `speed`, `enabled`, `parameters`,
+//! `parameterCount` and `HasState`.
 //!
 //! There is no Quaternion type in Lua: rotations are Euler angles in degrees (Vector3).
 
@@ -234,6 +235,28 @@ impl UserData for LAnimator {
                 animator.layer_count(scene, a.0)
             })
         });
+        f.add_field_method_get("parameterCount", |lua, a| {
+            with_world(lua, |w| {
+                let (animator, scene) = scene_of(w);
+                animator.parameters(scene, a.0).len()
+            })
+        });
+        // A list of { name, type ("Float", "Int", "Bool", "Trigger"), default }.
+        f.add_field_method_get("parameters", |lua, a| {
+            let params = with_world(lua, |w| {
+                let (animator, scene) = scene_of(w);
+                animator.parameters(scene, a.0)
+            })?;
+            let list = lua.create_table()?;
+            for (i, p) in params.iter().enumerate() {
+                let t = lua.create_table()?;
+                t.set("name", p.name.as_str())?;
+                t.set("type", p.kind.label())?;
+                t.set("default", p.default)?;
+                list.set(i + 1, t)?;
+            }
+            Ok(list)
+        });
         f.add_field_method_get("isMatchingTarget", |lua, a| {
             with_world(lua, |w| w.animator.is_matching_target(a.0))
         });
@@ -325,6 +348,21 @@ impl UserData for LAnimator {
             Ok(status(lua, a.0)?
                 .and_then(|s| s.layers.into_iter().nth(l))
                 .is_some_and(|ls| ls.next.is_some()))
+        });
+        // HasState(layer, stateName): "Idle", "Layer.Idle" or the full path.
+        m.add_method("HasState", |lua, a, (layer, name): (i64, String)| {
+            let l = layer_index(lua, a.0, Some(layer))?;
+            let paths = with_world(lua, |w| {
+                let (animator, scene) = scene_of(w);
+                animator.state_paths(scene, a.0)
+            })?;
+            Ok(paths.get(l).is_some_and(|states| {
+                states.iter().any(|full| {
+                    let short = full.rsplit('.').next().unwrap_or(full);
+                    let layer_name = full.split('.').next().unwrap_or("");
+                    name == *full || name == short || name == format!("{layer_name}.{short}")
+                })
+            }))
         });
         m.add_method("GetLayerName", |lua, a, layer: i64| {
             let l = layer_index(lua, a.0, Some(layer))?;
