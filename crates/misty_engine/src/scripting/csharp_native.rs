@@ -17,6 +17,9 @@ mod parity;
 pub(super) use parity::{Contact2DScope, Contact3DScope, ControllerHitScope};
 use parity::{animator_ik, contacts};
 
+#[path = "csharp_animation.rs"]
+mod anim;
+
 // ---- the world, for callbacks from C# ------------------------------------------------------
 
 thread_local! {
@@ -164,6 +167,9 @@ pub(super) struct NativeApi {
     app: extern "C" fn(i32, i32, *const u16, i32, *mut u16, i32) -> i32,
     shape_query: extern "C" fn(i32, i32, *const f32, u32, *mut HitData, *mut u64, i32) -> i32,
     physics_extra: extern "C" fn(i32, u64, u64, *mut V3, f32, f32, f32) -> i32,
+    // ---- csharp_animation.rs ----
+    animator_ext: extern "C" fn(u64, i32, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    animation: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
 }
 
 pub(super) static NATIVE_API: NativeApi = NativeApi {
@@ -231,6 +237,8 @@ pub(super) static NATIVE_API: NativeApi = NativeApi {
     app,
     shape_query,
     physics_extra,
+    animator_ext: anim::animator_ext,
+    animation: anim::animation,
 };
 
 fn force_mode(m: i64) -> &'static str {
@@ -980,6 +988,7 @@ extern "C" fn has_component(id: u64, kind: i32) -> i32 {
             34 => world.get::<&crate::scene::BoxCollider2D>(e).is_ok(),
             35 => world.get::<&crate::scene::CircleCollider2D>(e).is_ok(),
             7 => world.get::<&crate::scene::CharacterController>(e).is_ok(),
+            40 => world.get::<&crate::scene::Animation>(e).is_ok(),
             _ => false,
         };
         i32::from(has)

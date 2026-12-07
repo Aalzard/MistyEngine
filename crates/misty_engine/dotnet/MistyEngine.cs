@@ -3667,6 +3667,9 @@ namespace Misty.Internal
         public delegate* unmanaged<int, int, char*, int, char*, int, int> app;
         public delegate* unmanaged<int, int, float*, uint, HitData*, ulong*, int, int> shapeQuery;
         public delegate* unmanaged<int, ulong, ulong, Vector3*, float, float, float, int> physicsExtra;
+        // ---- csharp_animation.rs ----
+        public delegate* unmanaged<ulong, int, int, char*, int, float*, char*, int, int> animatorExt;
+        public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> animation;
     }
 
     /// <summary>Same layout as `HitData` in csharp_native.rs.</summary>
@@ -4043,7 +4046,7 @@ namespace Misty.Internal
             "OnCollisionStay", "OnTriggerStay",
             "OnCollisionEnter2D", "OnCollisionExit2D", "OnTriggerEnter2D", "OnTriggerExit2D",
             "OnCollisionStay2D", "OnTriggerStay2D",
-            "OnAnimatorIK", "OnControllerColliderHit",
+            "OnAnimatorIK", "OnControllerColliderHit", "OnAnimatorMove",
         };
 
         /// <summary>The first method id that takes the other object (contact callbacks).</summary>
@@ -4578,7 +4581,7 @@ namespace Misty.Internal
         }
 
         /// <summary>The engine component of type `t` on `entity` (Rigidbody, Collider,
-        /// AudioSource, Animator, Camera, Light, Renderer), or null.</summary>
+        /// AudioSource, Animator, Animation, Camera, Light, Renderer), or null.</summary>
         internal static Component EngineComponentOf(Type t, ulong entity) => EngineComponent(t, entity);
 
         static Component EngineComponent(Type t, ulong entity)
@@ -4594,7 +4597,8 @@ namespace Misty.Internal
                 : t == typeof(NavMeshAgent) ? 22 : t == typeof(ParticleSystem) ? 23
                 : t == typeof(BoxCollider) ? 30 : t == typeof(SphereCollider) ? 31
                 : t == typeof(CapsuleCollider) ? 32 : t == typeof(MeshCollider) ? 33
-                : t == typeof(BoxCollider2D) ? 34 : t == typeof(CircleCollider2D) ? 35 : t == typeof(CharacterController) ? 7 : -1;
+                : t == typeof(BoxCollider2D) ? 34 : t == typeof(CircleCollider2D) ? 35 : t == typeof(CharacterController) ? 7
+                : t == typeof(Animation) ? 40 : -1;
             if (kind < 0 || Native.api.hasComponent(entity, kind) == 0) return null;
             return kind switch
             {
@@ -4602,6 +4606,7 @@ namespace Misty.Internal
                 1 => new Collider(entity),
                 2 => new AudioSource(entity),
                 3 => new Animator(entity),
+                40 => new Animation(entity),
                 4 => new Camera(entity),
                 5 => new Light(entity),
                 6 => new MeshRenderer(entity),
@@ -5345,5 +5350,381 @@ namespace Misty
 
             public override string ToString() => $"Rebind {action} #{lastBinding}";
         }
+    }
+}
+
+namespace Misty
+{
+    // ---- Animator extras and the Animation component (`csharp_animation.rs`) ----------------
+
+    /// <summary>The body part `Animator.MatchTarget` moves to the target. Only `Root` is
+    /// supported for now.</summary>
+    public enum AvatarTarget { Root = 0, Body = 1, LeftFoot = 2, RightFoot = 3, LeftHand = 4, RightHand = 5 }
+
+    /// <summary>How much `Animator.MatchTarget` follows the target: per position axis and for
+    /// the rotation (0 = not at all, 1 = fully).</summary>
+    public struct MatchTargetWeightMask
+    {
+        public Vector3 positionXYZWeight;
+        public float rotationWeight;
+        public MatchTargetWeightMask(Vector3 positionXYZWeight, float rotationWeight)
+        {
+            this.positionXYZWeight = positionXYZWeight;
+            this.rotationWeight = rotationWeight;
+        }
+    }
+
+    /// <summary>A snapshot of one Animator state (`Animator.GetCurrentAnimatorStateInfo`).
+    /// `name`, `fullPath` and `tag` are plain text, like in Lua; the hashes match
+    /// `Animator.StringToHash`.</summary>
+    public struct AnimatorStateInfo
+    {
+        internal string layerName;
+        /// <summary>The state's name ("Idle"), or "" when nothing plays.</summary>
+        public string name { get; internal set; }
+        /// <summary>Layer and state machines down to the state ("Base Layer.Combat.Idle").</summary>
+        public string fullPath { get; internal set; }
+        public string tag { get; internal set; }
+        /// <summary>0 at the start, 1 at the end; keeps growing while the state loops (1.5 =
+        /// halfway through the second loop).</summary>
+        public float normalizedTime { get; internal set; }
+        /// <summary>Seconds of one loop of the state's clip.</summary>
+        public float length { get; internal set; }
+        public float speed { get; internal set; }
+        public float speedMultiplier => 1f;
+        public bool loop { get; internal set; }
+        public int shortNameHash => Animator.StringToHash(name ?? "");
+        public int fullPathHash => Animator.StringToHash(fullPath ?? "");
+        public int tagHash => Animator.StringToHash(tag ?? "");
+        [Obsolete("Use shortNameHash or fullPathHash")]
+        public int nameHash => fullPathHash;
+
+        /// <summary>True for "Idle", "Base Layer.Idle" and the full path.</summary>
+        public bool IsName(string name) =>
+            !string.IsNullOrEmpty(this.name) && name != null
+            && (name == this.name || name == fullPath || name == layerName + "." + this.name);
+        public bool IsTag(string tag) => !string.IsNullOrEmpty(this.tag) && tag == this.tag;
+        public override string ToString() => string.IsNullOrEmpty(name) ? "(no state)" : $"{fullPath} {normalizedTime:F3}";
+    }
+
+    /// <summary>Type of an Animator parameter (same numbers as the reference engine).</summary>
+    public enum AnimatorControllerParameterType { Float = 1, Int = 3, Bool = 4, Trigger = 9 }
+
+    /// <summary>One parameter of an Animator's controller (`Animator.parameters`).</summary>
+    public sealed class AnimatorControllerParameter
+    {
+        public string name { get; internal set; } = "";
+        public AnimatorControllerParameterType type { get; internal set; }
+        public float defaultFloat { get; internal set; }
+        public int defaultInt { get; internal set; }
+        public bool defaultBool { get; internal set; }
+        public int nameHash => Animator.StringToHash(name);
+        public override string ToString() => $"{name} ({type})";
+    }
+
+    /// <summary>A running cross-fade (`Animator.GetAnimatorTransitionInfo`).</summary>
+    public struct AnimatorTransitionInfo
+    {
+        internal bool valid;
+        internal string destination;
+        /// <summary>How far the cross-fade is, 0..1 (0 when none runs).</summary>
+        public float normalizedTime { get; internal set; }
+        /// <summary>Always false: transitions are not told apart by source yet.</summary>
+        public bool anyState => false;
+        /// <summary>Hash of "Source -> Destination" is not tracked: this is the destination
+        /// state's full path hash (0 when no cross-fade runs).</summary>
+        public int fullPathHash => valid ? Animator.StringToHash(destination ?? "") : 0;
+        public int nameHash => fullPathHash;
+        public int userNameHash => 0;
+    }
+
+    /// <summary>Speed, layers, state info, root motion and target matching (the parameters,
+    /// Play and CrossFade are in the main Animator class; the IK pass further up).</summary>
+    public sealed unsafe partial class Animator
+    {
+        /// <summary>16 floats in and out of `animatorExt`.</summary>
+        struct F16
+        {
+            public fixed float v[16];
+        }
+
+        int Ext(int op, int layer, ref F16 f, string name = null, char* buf = null, int cap = 0)
+        {
+            int r;
+            fixed (float* v = f.v)
+            fixed (char* p = name)
+                r = Internal.Native.api.animatorExt(id, op, layer, p, name?.Length ?? 0, v, buf, cap);
+            if (r == -1) throw Internal.Native.Missing("Animator");
+            if (r == -2) throw new ArgumentOutOfRangeException(nameof(layer), $"Animator layer index {layer} is out of bounds (the controller has {layerCount} layers)");
+            return r;
+        }
+
+        float GetF(int op, int layer = 0) { var f = new F16(); Ext(op, layer, ref f); return f.v[0]; }
+        void SetF(int op, float x, int layer = 0) { var f = new F16(); f.v[0] = x; Ext(op, layer, ref f); }
+
+        string Text(int op, int layer, ref F16 f)
+        {
+            char* buf = stackalloc char[256];
+            int n = Ext(op, layer, ref f, null, buf, 256);
+            if (n <= 256) return new string(buf, 0, n);
+            var big = new char[n];
+            fixed (char* p = big)
+            {
+                n = Ext(op, layer, ref f, null, p, big.Length);
+                return new string(p, 0, Math.Clamp(n, 0, big.Length));
+            }
+        }
+
+        /// <summary>Playback speed of the whole Animator (1 = normal, 0 = paused, 2 = double).</summary>
+        public float speed { get => GetF(0); set => SetF(1, value); }
+        /// <summary>A disabled Animator stops updating and keeps its pose.</summary>
+        public bool enabled { get { var f = new F16(); return Ext(2, 0, ref f) == 1; } set => SetF(3, value ? 1 : 0); }
+        /// <summary>The clips' root movement moves the object (through its Character Controller
+        /// when it has one).</summary>
+        public bool applyRootMotion { get { var f = new F16(); return Ext(4, 0, ref f) == 1; } set => SetF(5, value ? 1 : 0); }
+
+        F16 Root() { var f = new F16(); Ext(6, 0, ref f); return f; }
+        /// <summary>World-space movement of the last update's root motion.</summary>
+        public Vector3 deltaPosition { get { var f = Root(); return new Vector3(f.v[0], f.v[1], f.v[2]); } }
+        /// <summary>Turn of the last update's root motion.</summary>
+        public Quaternion deltaRotation { get { var f = Root(); return new Quaternion(f.v[3], f.v[4], f.v[5], f.v[6]); } }
+        /// <summary>Root motion speed (deltaPosition / deltaTime).</summary>
+        public Vector3 velocity { get { var f = Root(); return new Vector3(f.v[7], f.v[8], f.v[9]); } }
+        /// <summary>From `OnAnimatorMove()`: apply this frame's root motion the usual way.</summary>
+        public void ApplyBuiltinRootMotion() { var f = new F16(); Ext(19, 0, ref f); }
+
+        // ---- layers ----
+        public int layerCount { get { var f = new F16(); return Ext(7, 0, ref f); } }
+        public string GetLayerName(int layerIndex) { var f = new F16(); return Text(8, layerIndex, ref f); }
+        /// <summary>Index of the layer called `layerName`, or -1.</summary>
+        public int GetLayerIndex(string layerName) { var f = new F16(); Ext(9, 0, ref f, layerName ?? ""); return (int)f.v[0]; }
+        public float GetLayerWeight(int layerIndex) => GetF(10, layerIndex);
+        /// <summary>0..1; the Base Layer (0) always stays at 1.</summary>
+        public void SetLayerWeight(int layerIndex, float weight) => SetF(11, weight, layerIndex);
+
+        // ---- states ----
+        AnimatorStateInfo State(int op, int layer)
+        {
+            var f = new F16();
+            string s = Text(op, layer, ref f);
+            var parts = s.Split('\n');
+            string Part(int i) => i < parts.Length ? parts[i] : "";
+            return new AnimatorStateInfo
+            {
+                name = Part(0), fullPath = Part(1), tag = Part(2), layerName = Part(3),
+                normalizedTime = f.v[0], length = f.v[1], speed = f.v[2], loop = f.v[3] != 0,
+            };
+        }
+
+        /// <summary>The state playing on `layerIndex` (during a cross-fade: the one fading out).</summary>
+        public AnimatorStateInfo GetCurrentAnimatorStateInfo(int layerIndex) => State(12, layerIndex);
+        /// <summary>The state a cross-fade on `layerIndex` is going to (empty when none).</summary>
+        public AnimatorStateInfo GetNextAnimatorStateInfo(int layerIndex) => State(13, layerIndex);
+        public bool IsInTransition(int layerIndex) { var f = new F16(); return Ext(14, layerIndex, ref f) == 1; }
+        /// <summary>Whether state `stateName` ("Run" or "Base Layer.Run") is the one playing on
+        /// `layer` (the current state; a cross-fade's target counts once it is reached).</summary>
+        public bool IsPlaying(string stateName, int layer = 0) => GetCurrentAnimatorStateInfo(layer).IsName(stateName);
+
+        /// <summary>Ease a float parameter toward `value` over about `dampTime` seconds (call it
+        /// every frame; `deltaTime` is usually `Time.deltaTime`).</summary>
+        public void SetFloat(string name, float value, float dampTime, float deltaTime)
+        {
+            var f = new F16();
+            f.v[0] = value; f.v[1] = dampTime; f.v[2] = deltaTime;
+            Ext(15, 0, ref f, name ?? "");
+        }
+
+        /// <summary>The same number for the same text (CRC-32, like the reference engine), for
+        /// comparing with `AnimatorStateInfo.shortNameHash` / `fullPathHash` / `tagHash`.</summary>
+        public static int StringToHash(string name)
+        {
+            uint crc = 0xFFFFFFFFu;
+            foreach (byte b in System.Text.Encoding.UTF8.GetBytes(name ?? ""))
+            {
+                crc ^= b;
+                for (int k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+            return unchecked((int)~crc);
+        }
+
+        // ---- parameters and states by hash ----
+        /// <summary>The controller's parameters, in order.</summary>
+        public AnimatorControllerParameter[] parameters
+        {
+            get
+            {
+                var f = new F16();
+                string s = Text(20, 0, ref f);
+                if (s.Length == 0) return Array.Empty<AnimatorControllerParameter>();
+                var lines = s.Split('\n');
+                var list = new AnimatorControllerParameter[lines.Length];
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var parts = lines[i].Split('\t');
+                    float.TryParse(parts.Length > 2 ? parts[2] : "0", System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out float d);
+                    list[i] = new AnimatorControllerParameter
+                    {
+                        name = parts[0],
+                        type = (AnimatorControllerParameterType)int.Parse(parts.Length > 1 ? parts[1] : "1"),
+                        defaultFloat = d,
+                        defaultInt = (int)MathF.Round(d),
+                        defaultBool = d >= 0.5f,
+                    };
+                }
+                return list;
+            }
+        }
+        public int parameterCount => parameters.Length;
+        public AnimatorControllerParameter GetParameter(int index)
+        {
+            var all = parameters;
+            if ((uint)index >= (uint)all.Length) throw new IndexOutOfRangeException($"Animator has {all.Length} parameters");
+            return all[index];
+        }
+
+        /// <summary>Parameter names by hash (a hash always stands for the same name).</summary>
+        static readonly Dictionary<int, string> paramNames = new Dictionary<int, string>();
+
+        string ParamName(int id)
+        {
+            lock (paramNames)
+            {
+                if (paramNames.TryGetValue(id, out var n)) return n;
+                foreach (var p in parameters) paramNames[p.nameHash] = p.name;
+                // Unknown: the engine warns that this parameter does not exist.
+                return paramNames.TryGetValue(id, out n) ? n : $"(hash {id})";
+            }
+        }
+
+        public void SetFloat(int id, float value) => SetFloat(ParamName(id), value);
+        public void SetFloat(int id, float value, float dampTime, float deltaTime) => SetFloat(ParamName(id), value, dampTime, deltaTime);
+        public float GetFloat(int id) => GetFloat(ParamName(id));
+        public void SetInteger(int id, int value) => SetInteger(ParamName(id), value);
+        public int GetInteger(int id) => GetInteger(ParamName(id));
+        public void SetBool(int id, bool value) => SetBool(ParamName(id), value);
+        public bool GetBool(int id) => GetBool(ParamName(id));
+        public void SetTrigger(int id) => SetTrigger(ParamName(id));
+        public void ResetTrigger(int id) => ResetTrigger(ParamName(id));
+
+        /// <summary>The full path of the state whose name, "Layer.Name" or full path hashes to
+        /// `hash` (on `layer`, or any layer for -1), or null.</summary>
+        string StatePath(int hash, int layer)
+        {
+            var f = new F16();
+            string s = Text(21, 0, ref f);
+            if (s.Length == 0) return null;
+            foreach (var line in s.Split('\n'))
+            {
+                int tab = line.IndexOf('\t');
+                if (tab < 0 || (layer >= 0 && line.Substring(0, tab) != layer.ToString(System.Globalization.CultureInfo.InvariantCulture))) continue;
+                string full = line.Substring(tab + 1);
+                int dot = full.LastIndexOf('.');
+                string shortName = full.Substring(dot + 1);
+                int first = full.IndexOf('.');
+                string layerAndName = first < 0 ? full : full.Substring(0, first) + "." + shortName;
+                if (StringToHash(full) == hash || StringToHash(shortName) == hash || StringToHash(layerAndName) == hash) return full;
+            }
+            return null;
+        }
+
+        string StateOrWarn(int hash, int layer)
+        {
+            var path = StatePath(hash, layer);
+            // The engine warns that the state could not be found.
+            return path ?? $"(hash {hash})";
+        }
+
+        /// <summary>Whether the layer has a state with this hash (`StringToHash` of its name or
+        /// full path).</summary>
+        public bool HasState(int layerIndex, int stateID)
+        {
+            if (layerIndex < 0 || layerIndex >= Math.Max(1, layerCount))
+                throw new ArgumentOutOfRangeException(nameof(layerIndex));
+            return StatePath(stateID, layerIndex) != null;
+        }
+        public void Play(int stateNameHash, int layer = -1, float normalizedTime = float.NaN) =>
+            Play(StateOrWarn(stateNameHash, layer), layer, normalizedTime);
+        public void CrossFade(int stateHashName, float normalizedTransitionDuration, int layer = -1, float normalizedTimeOffset = 0f) =>
+            CrossFade(StateOrWarn(stateHashName, layer), normalizedTransitionDuration, layer, normalizedTimeOffset);
+        public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration, int layer = -1, float normalizedTimeOffset = 0f) =>
+            CrossFadeInFixedTime(StateOrWarn(stateHashName, layer), fixedTransitionDuration, layer, normalizedTimeOffset);
+
+        /// <summary>The cross-fade running on `layerIndex` (empty when none).</summary>
+        public AnimatorTransitionInfo GetAnimatorTransitionInfo(int layerIndex)
+        {
+            var f = new F16();
+            if (Ext(22, layerIndex, ref f) == 0) return default;
+            var next = GetNextAnimatorStateInfo(layerIndex);
+            return new AnimatorTransitionInfo { normalizedTime = f.v[0], valid = true, destination = next.fullPath };
+        }
+
+        // ---- target matching ----
+        /// <summary>Between normalised times `startNormalizedTime` and `targetNormalizedTime` of
+        /// the current Base Layer state, move the object so it reaches `matchPosition` /
+        /// `matchRotation` at the end (vaulting, climbing). Only `AvatarTarget.Root`.</summary>
+        public void MatchTarget(Vector3 matchPosition, Quaternion matchRotation, AvatarTarget targetBodyPart,
+            MatchTargetWeightMask weightMask, float startNormalizedTime, float targetNormalizedTime = 1f)
+        {
+            if (targetBodyPart != AvatarTarget.Root)
+                throw new NotSupportedException("MatchTarget: only AvatarTarget.Root is supported");
+            var f = new F16();
+            f.v[0] = matchPosition.x; f.v[1] = matchPosition.y; f.v[2] = matchPosition.z;
+            f.v[3] = matchRotation.x; f.v[4] = matchRotation.y; f.v[5] = matchRotation.z; f.v[6] = matchRotation.w;
+            f.v[7] = weightMask.positionXYZWeight.x; f.v[8] = weightMask.positionXYZWeight.y; f.v[9] = weightMask.positionXYZWeight.z;
+            f.v[10] = weightMask.rotationWeight; f.v[11] = startNormalizedTime; f.v[12] = targetNormalizedTime;
+            Ext(16, 0, ref f);
+        }
+        public void InterruptMatchTarget(bool completeMatch = true) => SetF(17, completeMatch ? 1 : 0);
+        public bool isMatchingTarget { get { var f = new F16(); return Ext(18, 0, ref f) == 1; } }
+    }
+
+    /// <summary>The object's Animation component: plays its clips directly, without a state
+    /// machine (doors, pickups, simple loops). Animation events in the clips call methods of the
+    /// object's scripts by name.</summary>
+    public sealed unsafe class Animation : Component
+    {
+        internal readonly ulong id;
+        internal Animation(ulong id) { this.id = id; }
+        internal override ulong EntityId => id;
+
+        int Op(int op, string name, float* v = null, char* buf = null, int cap = 0)
+        {
+            int r;
+            fixed (char* p = name) r = Internal.Native.api.animation(id, op, p, name?.Length ?? 0, v, buf, cap);
+            if (r == -1) throw Internal.Native.Missing("Animation");
+            return r;
+        }
+
+        float GetF(int op) { float* v = stackalloc float[16]; Op(op, null, v); return v[0]; }
+        void SetF(int op, float x) { float* v = stackalloc float[16]; v[0] = x; Op(op, null, v); }
+
+        /// <summary>Play the default clip from the start. False when there is none.</summary>
+        public bool Play() => Op(0, null) == 1;
+        /// <summary>Play the clip with this file name (without ".anim"). False when the
+        /// component has no such clip.</summary>
+        public bool Play(string animation) => Op(0, animation ?? "") == 1;
+        public void Stop() => Op(1, null);
+        public bool isPlaying => Op(2, null) == 1;
+        /// <summary>Whether clip `name` is the one playing.</summary>
+        public bool IsPlaying(string name) => Op(3, name ?? "") == 1;
+        /// <summary>Seconds into the playing clip.</summary>
+        public float time { get => GetF(4); set => SetF(5, value); }
+        /// <summary>1 = normal, 0 = paused, -1 = backwards.</summary>
+        public float speed { get => GetF(6); set => SetF(7, value); }
+        /// <summary>The playing clip's name, or null.</summary>
+        public string clip
+        {
+            get
+            {
+                char* buf = stackalloc char[256];
+                int n = Op(8, null, null, buf, 256);
+                if (n < 0) return null;
+                if (n <= 256) return new string(buf, 0, n);
+                var big = new char[n];
+                fixed (char* p = big) return new string(p, 0, Math.Clamp(Op(8, null, null, p, big.Length), 0, big.Length));
+            }
+        }
+        public bool enabled { get => Op(9, null) == 1; set => SetF(10, value ? 1 : 0); }
     }
 }
