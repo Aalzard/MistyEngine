@@ -1391,8 +1391,16 @@ impl ScriptHost {
         self.root_motion(dt);
         for (e, function) in events {
             for i in self.instances_of(e) {
-                if self.runnable(&self.instances[i]) {
-                    self.call(i, &function, None);
+                let inst = &self.instances[i];
+                if !self.runnable(inst) {
+                    continue;
+                }
+                match inst.cs {
+                    // C# event methods have any name (and no fixed slot): call them by name.
+                    Some(cs) => {
+                        self.cs_message(cs, &function, None);
+                    }
+                    None => self.call(i, &function, None),
                 }
             }
             self.flush_spawned();
@@ -2702,6 +2710,10 @@ mod material_tests;
 mod network_tests;
 #[cfg(test)]
 mod parity_tests;
+
+#[cfg(test)]
+#[path = "csharp_animation_tests.rs"]
+mod csharp_animation_tests;
 #[cfg(test)]
 mod scene_async_tests;
 #[cfg(test)]

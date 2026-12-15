@@ -70,9 +70,11 @@ pub(crate) enum Method {
     OnAnimatorIK = 20,
     /// Takes the hit (`OnControllerColliderHit(ControllerColliderHit hit)`).
     OnControllerColliderHit = 21,
+    /// Root motion handled by the script (`OnAnimatorMove()`).
+    OnAnimatorMove = 22,
 }
 
-const METHOD_COUNT: usize = 22;
+const METHOD_COUNT: usize = 23;
 
 /// Whether `path` is a C# script.
 pub fn is_csharp_path(path: &str) -> bool {
@@ -1028,6 +1030,7 @@ pub(crate) fn method_of(name: &str) -> Option<Method> {
         "OnTriggerStay2D" => Method::OnTriggerStay2D,
         "OnAnimatorIK" => Method::OnAnimatorIK,
         "OnControllerColliderHit" => Method::OnControllerColliderHit,
+        "OnAnimatorMove" => Method::OnAnimatorMove,
         _ => return None,
     })
 }

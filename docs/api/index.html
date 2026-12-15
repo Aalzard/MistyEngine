@@ -2302,6 +2302,11 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="sig">animator:GetNextAnimatorStateInfo([layer])</div>
 <div class="meta">function · source: <code>animator_api.rs</code></div>
 </div>
+<div class="entry" data-key="animator:hasstate(layer, name) ">
+<div class="sig">animator:HasState(layer, name)</div>
+<div class="meta">function · source: <code>animator_api.rs</code></div>
+<p class="notes">HasState(layer, stateName): &quot;Idle&quot;, &quot;Layer.Idle&quot; or the full path.</p>
+</div>
 <div class="entry" data-key="animator:interruptmatchtarget([complete]) ">
 <div class="sig">animator:InterruptMatchTarget([complete])</div>
 <div class="meta">function · source: <code>animator_api.rs</code></div>
@@ -2422,6 +2427,15 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="entry" data-key="animator.layercount ">
 <div class="sig">animator.layerCount</div>
 <div class="meta">property · source: <code>animator_api.rs</code></div>
+</div>
+<div class="entry" data-key="animator.parametercount ">
+<div class="sig">animator.parameterCount</div>
+<div class="meta">property · source: <code>animator_api.rs</code></div>
+</div>
+<div class="entry" data-key="animator.parameters ">
+<div class="sig">animator.parameters</div>
+<div class="meta">property · source: <code>animator_api.rs</code></div>
+<p class="notes">A list of { name, type (&quot;Float&quot;, &quot;Int&quot;, &quot;Bool&quot;, &quot;Trigger&quot;), default }.</p>
 </div>
 <div class="entry" data-key="animator.speed ">
 <div class="sig">animator.speed</div>
