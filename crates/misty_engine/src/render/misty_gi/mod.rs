@@ -25,6 +25,7 @@ use super::{Frame, RenderTarget};
 
 mod mesh_sdf;
 mod scene;
+mod sdf_bvh;
 mod settings;
 
 pub use mesh_sdf::cache_memory as mesh_sdf_cache_memory;
