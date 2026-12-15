@@ -68,6 +68,7 @@ mod particle_preview;
 mod physics_debug_view;
 mod picking;
 mod play;
+mod play_pacing;
 mod prefab_mode;
 mod prefabs;
 mod presets;
@@ -87,6 +88,7 @@ mod ragdoll_wizard;
 mod recorder;
 mod renames;
 mod render_scene;
+mod repaint_log;
 #[cfg(test)]
 mod sample_2d;
 #[cfg(test)]

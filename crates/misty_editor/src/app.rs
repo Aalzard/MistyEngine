@@ -40,6 +40,8 @@ pub struct EditorApp {
     title: String,
     /// Writes the layout to the project's Library folder.
     layout_autosave: Autosave,
+    /// Play mode's frame rate limit (Target Frame Rate, background window).
+    play_pacer: crate::play_pacing::PlayPacer,
 }
 
 impl EditorApp {
@@ -158,6 +160,7 @@ impl EditorApp {
             pipeline_cache_due: None,
             title: String::new(),
             layout_autosave,
+            play_pacer: Default::default(),
         }
     }
 
@@ -809,7 +812,20 @@ impl EditorApp {
         }
         self.errors_seen = errors;
         if s.play == PlayState::Playing {
-            ctx.request_repaint();
+            let (focused, minimized) = crate::play_pacing::window(ctx);
+            let pace = crate::play_pacing::Pace {
+                focused,
+                minimized,
+                vsync: s.game_view.vsync.unwrap_or(false),
+                target_frame_rate: s
+                    .project_settings
+                    .player
+                    .as_ref()
+                    .map_or(-1, |p| p.target_frame_rate),
+            };
+            self.play_pacer.request_next(ctx, pace);
+        } else {
+            self.play_pacer.reset();
         }
     }
 
@@ -1002,6 +1018,7 @@ impl eframe::App for EditorApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::repaint_log::frame(&ctx);
         crate::scene_camera::bench::frame_start(&ctx);
         self.poll_gpu_start(&ctx);
         apply_vsync(&mut self.state, frame);
