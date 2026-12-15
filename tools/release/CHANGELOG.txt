@@ -1,6 +1,28 @@
 Misty Engine changelog
 ======================
 
+0.5.3 - Lower CPU use, full C# Animator API (December 2026)
+----------------------------------------------------------
+
+Performance
+- Fix: opening MeadowDemo (or any project with dense meshes) for the first time kept every
+  CPU core busy for minutes. The Misty GI distance field bake now uses a triangle tree:
+  a dense rock bakes about 100x faster (MeadowDemo first open: ~3.5 min to under 15 s).
+- Fix: an empty scene in Play mode used ~10% CPU. With the editor's VSync off, Play mode
+  now honours Project Settings > Player > Target Frame Rate, drops to 30 frames a second
+  when the editor window is in the background and 10 when it is minimised. A focused
+  editor with no target stays unlimited, so the Game view still shows true frame cost.
+
+C# scripting
+- Full Animator API: speed, enabled, applyRootMotion, deltaPosition / deltaRotation /
+  velocity, layers (count, names, weights), GetCurrent/NextAnimatorStateInfo,
+  IsInTransition, GetAnimatorTransitionInfo, damped SetFloat, parameters, HasState,
+  StringToHash and hash overloads, MatchTarget (root only), ApplyBuiltinRootMotion.
+- New C# Animation component (Play, Stop, isPlaying, time, speed, clip).
+- OnAnimatorMove() in C# scripts handles root motion.
+- Fix: animation events in clips never reached C# scripts.
+- Lua: Animator.parameters, parameterCount and HasState.
+
 0.5.2 - Editor fixes from tester feedback (December 2026)
 --------------------------------------------------------
 

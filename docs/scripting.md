@@ -157,7 +157,7 @@ variables of type GameObject are object fields too.
 | AudioMixerSnapshot | `name`, `audioMixer`, `TransitionTo(seconds)` (linear blend of every value; 0 jumps) |
 | AudioMixerGroup | `name`, `audioMixer`; compares with `==`; assign to `outputAudioMixerGroup` |
 | Animation | `Play([name])` (the default clip, or the clip of the Animation's list with that file name; restarts it; returns false and warns if missing), `Stop()` (rewinds, keeps the pose), `IsPlaying(name)`, `isPlaying` (read-only), `time` (seconds since Play, keeps growing while looping; settable), `speed` (1 = normal, negative plays backwards), `clip` (name of the current clip, read-only), `enabled` |
-| Animator | `SetFloat(name, v [, dampTime, deltaTime])`, `GetFloat(name)`, `SetInteger`, `GetInteger`, `SetBool`, `GetBool`, `SetTrigger(name)`, `ResetTrigger(name)`, `Play(state [, layer [, normalizedTime]])`, `CrossFade(state, normalizedDuration [, layer [, normalizedOffset]])`, `CrossFadeInFixedTime(state, seconds [, …])` (layer -1 or none = the first layer with that state; states can be named "Layer.Machine.State"), `GetCurrentAnimatorStateInfo(layer)` / `GetNextAnimatorStateInfo(layer)` (table: `name`, `fullPath`, `tag`, `normalizedTime`, `length`, `speed`, `loop`, `IsName(name)`, `IsTag(tag)`), `IsInTransition(layer)`, `layerCount`, `GetLayerName(i)`, `GetLayerIndex(name)`, `GetLayerWeight(i)`, `SetLayerWeight(i, w)`, `applyRootMotion`, `deltaPosition`, `deltaRotation` (Euler degrees), `velocity`, `ApplyBuiltinRootMotion()`, `MatchTarget(position, eulerRotation, "Root", {positionXYZWeight=…, rotationWeight=…}, start [, target])`, `InterruptMatchTarget([complete])`, `isMatchingTarget`, `speed`, `enabled` (unknown names or wrong types warn in the Console; a layer index out of range is an error) |
+| Animator | `SetFloat(name, v [, dampTime, deltaTime])`, `GetFloat(name)`, `SetInteger`, `GetInteger`, `SetBool`, `GetBool`, `SetTrigger(name)`, `ResetTrigger(name)`, `Play(state [, layer [, normalizedTime]])`, `CrossFade(state, normalizedDuration [, layer [, normalizedOffset]])`, `CrossFadeInFixedTime(state, seconds [, …])` (layer -1 or none = the first layer with that state; states can be named "Layer.Machine.State"), `GetCurrentAnimatorStateInfo(layer)` / `GetNextAnimatorStateInfo(layer)` (table: `name`, `fullPath`, `tag`, `normalizedTime`, `length`, `speed`, `loop`, `IsName(name)`, `IsTag(tag)`), `IsInTransition(layer)`, `layerCount`, `GetLayerName(i)`, `GetLayerIndex(name)`, `GetLayerWeight(i)`, `SetLayerWeight(i, w)`, `parameters` (list of `{ name, type, default }`), `parameterCount`, `HasState(layer, stateName)`, `applyRootMotion`, `deltaPosition`, `deltaRotation` (Euler degrees), `velocity`, `ApplyBuiltinRootMotion()`, `MatchTarget(position, eulerRotation, "Root", {positionXYZWeight=…, rotationWeight=…}, start [, target])`, `InterruptMatchTarget([complete])`, `isMatchingTarget`, `speed`, `enabled` (unknown names or wrong types warn in the Console; a layer index out of range is an error) |
 | MeshRenderer | `GetComponent("MeshRenderer")` / `("Renderer")`: `material`, `sharedMaterial`, `materials`, `sharedMaterials`, `enabled`, `castShadows`, `receiveShadows`, `gameObject` (see Materials below) |
 | Material | `color`, `mainTextureOffset`, `mainTextureScale`, `shader`, `name`, `renderQueue`, `SetColor`/`GetColor`, `SetFloat`/`GetFloat`, `SetTexture`/`GetTexture`, `SetTextureOffset`/`SetTextureScale`, `HasProperty`, `EnableKeyword`/`DisableKeyword`/`IsKeywordEnabled` |
 | Text (UI) | `GetComponent("Text")`: `text` (numbers are shown as text), `fontSize`, `color`, `enabled`, `gameObject` |
@@ -527,6 +527,27 @@ Parameters set in `Update` are used the same frame: the Animator is evaluated af
 component), before `LateUpdate`. A trigger stays set until a transition uses it (or `ResetTrigger`).
 `normalizedTime` keeps growing while a state loops (1.5 = halfway through the second loop). Sample:
 `Assets/Scripts/AnimatorControl.lua` in `Scenes/AnimatorDemo.scene` (Space jumps, 1/2/3 set the speed, 4 dances).
+
+C# scripts have the same Animator API (see the C# API list below), so a small helper can give a
+game its own short words for animation:
+
+```csharp
+using Misty;
+
+public class HeroAnim : MonoBehaviour
+{
+    Animator anim;
+    void Awake() { anim = GetComponent<Animator>(); }
+
+    public void Jump() => anim.SetTrigger("Jump");
+    public void Run(float speed) => anim.SetFloat("Speed", speed, 0.1f, Time.deltaTime);
+    public void Wave() => anim.CrossFadeInFixedTime("Wave", 0.2f);
+    public void Freeze(bool on) => anim.speed = on ? 0f : 1f;
+    public bool IsJumping => anim.IsPlaying("Jump");
+
+    void Footstep() { Debug.Log("step"); }   // an animation event in Walk.anim
+}
+```
 
 #### Layers, blend trees and root motion
 
@@ -1418,7 +1439,8 @@ set in the panel replace the initializers when Play starts. `[Header]`, `[Toolti
 `OnCollisionEnter` / `OnCollisionStay` / `OnCollisionExit` (with a `Collision`, a `GameObject` or
 nothing) and `OnTriggerEnter` / `OnTriggerStay` / `OnTriggerExit` (with a `Collider`, a `GameObject`
 or nothing); like Lua
-scripts, a disabled script still hears them. A callback may return `IEnumerator`
+scripts, a disabled script still hears them. `OnAnimatorMove()` takes over an Animator's root
+motion and `OnAnimatorIK(int layerIndex)` runs the IK pass, as in Lua. A callback may return `IEnumerator`
 (`IEnumerator Start()`) to run as a coroutine.
 
 **Coroutines:** `StartCoroutine(routine)` runs it up to its first `yield`, then once per frame
@@ -1447,7 +1469,7 @@ IEnumerator Start()
   `activeSelf`, `activeInHierarchy`, `SetActive`, `transform`, `GetComponent<T>()`,
   `GetComponents<T>()`, `GetComponentInChildren<T>()`, `GetComponentInParent<T>()`,
   `TryGetComponent`, `GetComponent("Name")`. Components are your C# scripts, `Transform`,
-  `Rigidbody`, `Collider`, `AudioSource`, `Animator`, `Camera`, `Light`, `Renderer` /
+  `Rigidbody`, `Collider`, `AudioSource`, `Animator`, `Animation`, `Camera`, `Light`, `Renderer` /
   `MeshRenderer` and `CharacterController`.
 - `Camera`: `Camera.main`, `fieldOfView`, `nearClipPlane`, `farClipPlane`, `orthographic`,
   `orthographicSize`, `enabled`, `cullingMask`, `backgroundColor`, `depth`, `pixelWidth`,
@@ -1538,9 +1560,33 @@ IEnumerator Start()
   `RaycastHit` (`point`, `normal`, `distance`, `collider`, `transform`, `rigidbody`); `LayerMask`
   (`GetMask`, `NameToLayer`, `LayerToName`).
 - `AudioSource`: `Play`, `Stop`, `Pause`, `UnPause`, `isPlaying`, `volume`, `pitch`, `loop`,
-  `mute`, `time`. `Animator`: `SetFloat` / `GetFloat`, `SetInteger` / `GetInteger`, `SetBool` /
-  `GetBool`, `SetTrigger`, `ResetTrigger`, `Play`, `CrossFade`, `CrossFadeInFixedTime`, and in
-  `OnAnimatorIK(int layerIndex)` (layers with IK Pass): `SetIKPosition` / `SetIKRotation` /
+  `mute`, `time`.
+- `Animator` (same features as the Lua Animator): `SetFloat` / `GetFloat` (also damped:
+  `SetFloat(name, value, dampTime, deltaTime)`), `SetInteger` / `GetInteger`, `SetBool` /
+  `GetBool`, `SetTrigger`, `ResetTrigger`, `Play`, `CrossFade`, `CrossFadeInFixedTime`, `speed`,
+  `enabled`, `layerCount`, `GetLayerName`, `GetLayerIndex`, `GetLayerWeight` / `SetLayerWeight`,
+  `GetCurrentAnimatorStateInfo(layer)` / `GetNextAnimatorStateInfo(layer)` (`AnimatorStateInfo`:
+  `IsName`, `IsTag`, `normalizedTime`, `length`, `speed`, `loop`, `shortNameHash`,
+  `fullPathHash`, `tagHash`, and as plain text `name`, `fullPath`, `tag`), `IsInTransition(layer)`,
+  `IsPlaying(state[, layer])` (a shortcut for `GetCurrentAnimatorStateInfo(layer).IsName(state)`),
+  `Animator.StringToHash`, root motion (`applyRootMotion`, `deltaPosition`, `deltaRotation`,
+  `velocity`, `ApplyBuiltinRootMotion()` and the `OnAnimatorMove()` callback), `MatchTarget`
+  (`AvatarTarget.Root` only, with a `MatchTargetWeightMask`), `InterruptMatchTarget`,
+  `isMatchingTarget`, `parameters` / `parameterCount` / `GetParameter(i)`
+  (`AnimatorControllerParameter`: `name`, `type`, `defaultFloat`, `defaultInt`, `defaultBool`,
+  `nameHash`), `HasState(layer, hash)`, `GetAnimatorTransitionInfo(layer)` (`normalizedTime`).
+  Every parameter call and `Play` / `CrossFade` / `CrossFadeInFixedTime` also take a hash from
+  `Animator.StringToHash` instead of the name. A layer index out of range throws
+  `ArgumentOutOfRangeException`. Not there yet: `GetCurrentAnimatorClipInfo`, `Rebind`,
+  `Update(deltaTime)`, `runtimeAnimatorController`, `cullingMode` / `updateMode`, and
+  `MatchTarget` on hands and feet.
+- `Animation` (simple clip playback, no state machine): `Play()` / `Play(clipName)` (false when
+  the clip is missing), `Stop()`, `isPlaying`, `IsPlaying(clipName)`, `clip` (the playing clip's
+  name), `time`, `speed`, `enabled`.
+- **Animation events** in `.anim` clips (played by an Animator or an Animation component) call
+  the C# method with that name on the object's scripts, like Lua functions: public or private,
+  no parameters (`void Footstep() { … }`).
+- In `OnAnimatorIK(int layerIndex)` (layers with IK Pass): `SetIKPosition` / `SetIKRotation` /
   `SetIKPositionWeight` / `SetIKRotationWeight` (`AvatarIKGoal`), the `Get…` versions,
   `SetIKHintPosition` / `SetIKHintPositionWeight` (`AvatarIKHint`), `SetLookAtPosition`,
   `SetLookAtWeight(weight, body, head, eyes, clamp)` and `GetBoneTransform(HumanBodyBones)`

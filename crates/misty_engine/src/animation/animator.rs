@@ -844,6 +844,47 @@ impl AnimatorPlayer {
         true
     }
 
+    /// The controller's parameters (name, type, default), in order.
+    pub fn parameters(
+        &mut self,
+        scene: &Scene,
+        e: Entity,
+    ) -> Vec<crate::animation::controller::Parameter> {
+        self.instance(scene, e)
+            .map(|i| i.ctrl.parameters.clone())
+            .unwrap_or_default()
+    }
+
+    /// The full path ("Layer.Machine.State") of every state of every layer, layer by layer
+    /// (empty without a controller). For `HasState` and the scripts' state-hash calls.
+    pub fn state_paths(&mut self, scene: &Scene, e: Entity) -> Vec<Vec<String>> {
+        let Some(inst) = self.instance(scene, e) else {
+            return Vec::new();
+        };
+        let ctrl = &inst.ctrl;
+        (0..ctrl.layer_count())
+            .map(|l| {
+                let Some(m) = ctrl.machine(ctrl.machine_layer(l)) else {
+                    return Vec::new();
+                };
+                m.states
+                    .iter()
+                    .map(|s| {
+                        let mut full = vec![ctrl.layer_name(l).to_owned()];
+                        full.extend(
+                            s.machine
+                                .split('/')
+                                .filter(|p| !p.is_empty())
+                                .map(str::to_owned),
+                        );
+                        full.push(s.name.clone());
+                        full.join(".")
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
     /// Current state, cross-fade and parameters of every layer (scripts, the Animator window).
     pub fn status(&mut self, scene: &Scene, e: Entity) -> Option<AnimatorStatus> {
         let inst = self.instance(scene, e)?;

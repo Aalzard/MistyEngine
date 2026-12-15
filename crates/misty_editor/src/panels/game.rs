@@ -112,8 +112,11 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
                 let dt = ui.input(|i| i.stable_dt).max(1e-4);
                 state.game_view.frame_history.push(dt * 1000.0);
                 stats_overlay(ui, state, view, size, &render, gpu_ms);
-                // Keep sampling frames while the overlay is up, idle or not.
-                ui.ctx().request_repaint();
+                // Keep sampling frames while the overlay is up and the game is not running
+                // (while playing, Play mode paces the frames: Target Frame Rate, background).
+                if state.play != crate::state::PlayState::Playing {
+                    ui.ctx().request_repaint();
+                }
             } else {
                 state.game_view.frame_history.clear();
             }

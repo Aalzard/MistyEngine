@@ -4,8 +4,11 @@
 //! winding number (inside where the mesh's triangles wrap the point more than halfway), which
 //! also gives open and badly closed meshes a sensible inside.
 //!
-//! Small meshes bake on the render thread (a few milliseconds). Bigger ones (a dense rock:
-//! 82k triangles, ~80 s of CPU time) bake on the [`crate::background`] pool, never rayon's
+//! The bake walks a bounding volume hierarchy ([`super::sdf_bvh`]): a dense rock (82k
+//! triangles) is ~0.1 s of CPU, where the old scan of every triangle per voxel took ~80 s and
+//! kept every core busy for minutes on MeadowDemo's first open.
+//!
+//! Small meshes bake on the render thread (a few milliseconds). Bigger ones bake on the [`crate::background`] pool, never rayon's
 //! global pool (the frame's own parallel loops wait behind anything queued there), and are
 //! left out of the global SDF until they are ready. A finished bake is shared by every renderer
 //! of the process and, in the editor, saved in `Library/MeshSdf/<content hash>.sdf`: the same
@@ -22,6 +25,7 @@ use glam::Vec3;
 use rayon::prelude::*;
 
 use super::scene::Brick;
+use super::sdf_bvh::Bvh;
 use crate::scene::MeshRef;
 
 /// Voxels per side of one mesh SDF.
@@ -397,7 +401,7 @@ fn request(tris: Vec<[Vec3; 3]>, dir: Option<PathBuf>, wait: bool) -> Shared {
 }
 
 /// Closest point of triangle `t` to `p` (Ericson, Real-Time Collision Detection 5.1.5).
-fn closest_on_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+pub(super) fn closest_on_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {
@@ -430,7 +434,7 @@ fn closest_on_triangle(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
 }
 
 /// Signed solid angle of triangle `t` seen from `p` (Van Oosterom & Strackee).
-fn solid_angle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
+pub(super) fn solid_angle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
     let (a, b, c) = (a - p, b - p, c - p);
     let (la, lb, lc) = (a.length(), b.length(), c.length());
     let num = a.dot(b.cross(c));
@@ -438,8 +442,8 @@ fn solid_angle(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
     2.0 * num.atan2(den)
 }
 
-/// Bake a 32³ SDF over the triangles' bounds (grown by two voxels so the outside is covered).
-pub fn bake(tris: &[[Vec3; 3]]) -> Baked {
+/// The bake's voxel grid: the triangles' bounds grown by two voxels (the outside is covered).
+fn grid(tris: &[[Vec3; 3]]) -> (Vec3, Vec3, Vec3) {
     let (mut lo, mut hi) = tris.iter().flatten().fold(
         (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
         |(a, b), p| (a.min(*p), b.max(*p)),
@@ -449,8 +453,38 @@ pub fn bake(tris: &[[Vec3; 3]]) -> Baked {
     let pad = Vec3::splat(extent / (BRICK as f32 - 4.0) * 2.0);
     lo -= pad;
     hi += pad;
-    let n = BRICK as usize;
     let step = (hi - lo) / (BRICK - 1) as f32;
+    (lo, hi, step)
+}
+
+/// Bake a 32³ SDF over the triangles' bounds (grown by two voxels so the outside is covered).
+/// The closest triangle and the winding number come from a [`Bvh`] (exact distances; the
+/// winding number's far parts approximated, which only decides the sign).
+pub fn bake(tris: &[[Vec3; 3]]) -> Baked {
+    let (lo, hi, step) = grid(tris);
+    let bvh = Bvh::new(tris);
+    let n = BRICK as usize;
+    let distances: Vec<f32> = (0..n * n * n)
+        .into_par_iter()
+        .map(|i| {
+            let p = lo + Vec3::new((i % n) as f32, (i / n % n) as f32, (i / (n * n)) as f32) * step;
+            let d = bvh.distance_squared(p).sqrt();
+            if bvh.winding(p).abs() > 0.5 { -d } else { d }
+        })
+        .collect();
+    Baked {
+        min: lo,
+        max: hi,
+        distances,
+    }
+}
+
+/// The brute force bake (every voxel against every triangle): the reference [`bake`] is
+/// checked against.
+#[cfg(test)]
+fn bake_exact(tris: &[[Vec3; 3]]) -> Baked {
+    let (lo, hi, step) = grid(tris);
+    let n = BRICK as usize;
     let distances: Vec<f32> = (0..n * n * n)
         .into_par_iter()
         .map(|i| {
@@ -579,6 +613,90 @@ mod tests {
         shared().lock().unwrap().remove(&hash);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&copy);
+    }
+
+    /// `fast` against the brute force bake: the same distances, and a sign that differs only
+    /// for a few voxels right at the surface (the far parts of the winding number are
+    /// approximated).
+    fn assert_matches_exact(tris: &[[Vec3; 3]]) {
+        let (fast, exact) = (bake(tris), bake_exact(tris));
+        assert_eq!((fast.min, fast.max), (exact.min, exact.max));
+        let step = ((exact.max - exact.min) / (BRICK - 1) as f32).max_element();
+        let mut flipped = 0;
+        for (f, e) in fast.distances.iter().zip(&exact.distances) {
+            assert!(
+                (f.abs() - e.abs()).abs() <= 1e-5 * e.abs().max(1.0),
+                "distance {f} vs {e}"
+            );
+            if f.signum() != e.signum() {
+                assert!(
+                    e.abs() < step,
+                    "sign flipped {} voxels off the surface",
+                    e.abs() / step
+                );
+                flipped += 1;
+            }
+        }
+        assert!(
+            flipped * 1000 <= fast.distances.len(),
+            "{flipped} signs differ"
+        );
+    }
+
+    #[test]
+    fn the_tree_bake_matches_the_brute_force_bake() {
+        // Closed meshes: rocks of a few densities, and the cube.
+        for (detail, seed) in [(3, 7), (4, 11), (4, 5)] {
+            assert_matches_exact(&rock_triangles_at(detail, seed));
+        }
+        let cube = crate::render::mesh::generate(crate::scene::PrimitiveMesh::Cube);
+        let p = |i: u32| Vec3::from(cube.vertices[i as usize].position);
+        let tris: Vec<[Vec3; 3]> = (cube.indices.as_chunks::<3>().0.iter())
+            .map(|t| [p(t[0]), p(t[1]), p(t[2])])
+            .collect();
+        assert_matches_exact(&tris);
+        // An open mesh: the cube without its top.
+        let open: Vec<[Vec3; 3]> = (tris.iter())
+            .filter(|t| t.iter().any(|v| v.y < 0.4))
+            .copied()
+            .collect();
+        assert!(open.len() < tris.len());
+        assert_matches_exact(&open);
+    }
+
+    /// MeadowDemo's first open: time of one dense rock bake, brute force vs the tree.
+    /// `cargo test --release -p misty_engine --lib mesh_sdf_bake_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn mesh_sdf_bake_bench() {
+        for detail in [4, 5, 6] {
+            let tris = rock_triangles_at(detail, 11);
+            let t = std::time::Instant::now();
+            let fast = bake(&tris);
+            let tree = t.elapsed();
+            let t = std::time::Instant::now();
+            let exact = if detail <= 5 {
+                Some(bake_exact(&tris))
+            } else {
+                None
+            };
+            let brute = t.elapsed();
+            let flips = exact.map_or(0, |e| {
+                (fast.distances.iter().zip(&e.distances))
+                    .filter(|(a, b)| a.signum() != b.signum())
+                    .count()
+            });
+            eprintln!(
+                "{} triangles: tree {:.3}s, brute force {}, {flips} signs differ",
+                tris.len(),
+                tree.as_secs_f32(),
+                if detail <= 5 {
+                    format!("{:.2}s", brute.as_secs_f32())
+                } else {
+                    "skipped".into()
+                }
+            );
+        }
     }
 
     #[test]
