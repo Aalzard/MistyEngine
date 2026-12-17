@@ -1,6 +1,18 @@
 Misty Engine changelog
 ======================
 
+Unreleased
+----------
+
+Stability
+- New bug finder (docs/bug-finder.md): seeded fuzz tests that feed broken network messages,
+  scenes, prefabs, save files, baked data, video, pak files, shaders and rich text to the
+  engine, call every Lua API function, method and property with bad values, and run random
+  editing + Play sessions on real scenes. Runs with the normal test suite.
+- Fix: parenting an object under a parent scaled to zero (or nearly zero) with "keep world
+  position" (dragging in the Hierarchy, SetParent with worldPositionStays), or moving it under
+  such a parent, filled its Transform with NaN or infinity. It now keeps its local Transform.
+
 0.5.3 - Lower CPU use, full C# Animator API (December 2026)
 ----------------------------------------------------------
 

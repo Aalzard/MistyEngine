@@ -17,6 +17,8 @@ pub mod assets;
 pub mod audio;
 pub mod background;
 pub mod behaviour_tree;
+#[cfg(test)]
+mod bug_finder;
 pub mod build;
 pub mod build_profile;
 pub mod build_report;

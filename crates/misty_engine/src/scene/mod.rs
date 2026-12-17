@@ -597,6 +597,11 @@ impl Scene {
             return false;
         }
         let world = self.world_matrix(e);
+        let world_rotation = if keep_world {
+            self.world_rotation(e)
+        } else {
+            glam::Quat::IDENTITY
+        };
         // Moving within the same list: adjust the index for the removed slot.
         let mut index = index;
         if self.parent(e) == parent
@@ -613,11 +618,28 @@ impl Scene {
                 .unwrap_or(Mat4::IDENTITY);
             let local = parent_world.inverse() * world;
             let (scale, rotation, position) = local.to_scale_rotation_translation();
-            let mut t = self.transform(e);
-            t.position = position;
-            t.scale = scale;
-            t.set_rotation(rotation);
-            self.set_transform(e, t);
+            // A parent scaled to zero (or near it) on some axis has no usable inverse: the
+            // local values would come out NaN or infinite and spread to every child, the
+            // renderer and physics. Then the object keeps its local Transform (as without
+            // `keep_world`).
+            if position.is_finite() && scale.is_finite() {
+                let mut t = self.transform(e);
+                t.position = position;
+                t.scale = scale;
+                // An object scaled to zero itself has no rotation in its matrix: take it from
+                // the world rotations instead.
+                let rotation = if rotation.is_finite() {
+                    rotation
+                } else {
+                    let parent_rotation =
+                        parent.map(|p| self.world_rotation(p)).unwrap_or_default();
+                    (parent_rotation.inverse() * world_rotation).normalize()
+                };
+                if rotation.is_finite() {
+                    t.set_rotation(rotation);
+                }
+                self.set_transform(e, t);
+            }
         }
         true
     }
@@ -822,8 +844,14 @@ impl Scene {
             .parent(e)
             .map(|p| self.world_matrix(p))
             .unwrap_or(Mat4::IDENTITY);
+        let local = parent_world.inverse().transform_point3(p);
+        // Under a parent scaled to zero no local position reaches `p`: stay put rather than
+        // become NaN.
+        if !local.is_finite() {
+            return;
+        }
         let mut t = self.transform(e);
-        t.position = parent_world.inverse().transform_point3(p);
+        t.position = local;
         self.set_transform(e, t);
     }
 
