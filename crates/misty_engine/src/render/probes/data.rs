@@ -81,7 +81,7 @@ impl ProbeData {
         Self::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    fn parse(bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let mut r = Reader { bytes, at: 0 };
         let mut take = |n: usize| r.take(n);
         if take(4)? != MAGIC {
