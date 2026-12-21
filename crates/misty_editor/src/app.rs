@@ -119,6 +119,12 @@ impl EditorApp {
         state
             .console
             .set_capacity(crate::hub::config::console_lines());
+        // Every Console line also goes to <Project>/Library/Logs/Console.log (not in
+        // screenshot runs, which leave the project as it was).
+        if capture.is_none() && crate::hub::config::console_log_file() {
+            let path = crate::console_file::path_for(&state.project.root);
+            state.console.set_log_file(Some(path));
+        }
         // Version control badges: poll the project's git repository (if any).
         let root = state.project.root.clone();
         state.vcs.start(&root);
@@ -1009,6 +1015,7 @@ impl eframe::App for EditorApp {
         // A normal exit: this session's backups go, the session marker says "clean".
         crate::autosave::clean_exit(&mut self.state);
         crate::project_lock::close(&mut self.state.project_lock);
+        self.state.console.flush_log();
     }
 
     /// Only the window position/size is persisted by eframe; editor state lives in the project.
@@ -1027,6 +1034,7 @@ impl eframe::App for EditorApp {
         crate::panels::behaviour_tree::note_package(&self.state);
         let s = &mut self.state;
         s.appearance.sync(&ctx, &mut s.console);
+        s.console.flush_log();
         let s = &mut self.state;
         let (clips, clip) = (&mut s.anim_clips, &s.animation.clip);
         s.undo

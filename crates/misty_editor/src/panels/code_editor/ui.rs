@@ -1024,6 +1024,10 @@ fn preferences(ctx: &egui::Context, s: &mut EditorState) {
                     console.warn(format!("Console size not saved: {e}"));
                 }
             }
+            if let Some(on) = crate::panels::console::log_file_toggle(ui, console.log_file().is_some())
+            {
+                crate::panels::console::set_log_file(console, project, on);
+            }
             ui.separator();
             crate::theme::editor::appearance_section(ui, appearance, console);
             crate::autosave::preferences_ui(ui, autosave, console);

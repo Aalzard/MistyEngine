@@ -131,6 +131,8 @@ pub struct Console {
     pub selected: Option<u64>,
     /// The lines of the last failed C# compile (see [`Console::set_compile_errors`]).
     compile_errors: Vec<u64>,
+    /// Every line is also written here (Preferences ▸ Console Log File).
+    log_file: Option<crate::console_file::LogFile>,
 }
 
 impl Default for Console {
@@ -150,6 +152,7 @@ impl Default for Console {
             search: String::new(),
             selected: None,
             compile_errors: Vec::new(),
+            log_file: None,
         }
     }
 }
@@ -162,6 +165,11 @@ impl Console {
         self.counts[level.slot()] += 1;
         let index = self.next_index();
         let mut message = message.into();
+        let time = clock_time();
+        // The file gets the whole line, before it is cut for the list.
+        if let Some(f) = self.log_file.as_mut() {
+            f.write(&time, level, &message);
+        }
         if message.len() > MAX_MESSAGE {
             let mut cut = MAX_MESSAGE;
             while !message.is_char_boundary(cut) {
@@ -175,7 +183,7 @@ impl Console {
         self.entries.push_back(LogEntry {
             level,
             message,
-            time: clock_time(),
+            time,
             retracted: false,
         });
         self.row_added(index);
@@ -318,6 +326,55 @@ impl Console {
             .skip(skip)
             .filter(|(_, e)| !e.retracted)
             .map(move |(i, e)| (first + i as u64, e))
+    }
+
+    /// The kept lines as plain text, oldest first (Console ▸ Export / Copy All). Lines the
+    /// Console dropped (past its size) are only in the log file.
+    pub fn export_text(&self) -> String {
+        crate::console_file::export(&self.entries)
+    }
+
+    /// Write [`Console::export_text`] to `path`; the number of lines written.
+    pub fn export_to(&self, path: &std::path::Path) -> std::io::Result<usize> {
+        let lines = self.entries.iter().filter(|e| !e.retracted).count();
+        std::fs::write(path, self.export_text())?;
+        Ok(lines)
+    }
+
+    /// Write every line logged from now on to `path` too (an older file there becomes
+    /// `Console-prev.log`), after the lines kept so far; `None` stops. A file that can't be written is reported once.
+    pub fn set_log_file(&mut self, path: Option<std::path::PathBuf>) {
+        if let Some(f) = self.log_file.as_mut() {
+            f.flush();
+        }
+        self.log_file = path.map(crate::console_file::LogFile::open);
+        // The lines logged before it opened (the editor's start) go first.
+        if let Some(f) = self.log_file.as_mut() {
+            for e in self.entries.iter().filter(|e| !e.retracted) {
+                f.write(&e.time, e.level, &e.message);
+            }
+        }
+        if let Some(err) = self.log_file.as_mut().and_then(|f| f.failed.take()) {
+            self.log_file = None;
+            self.warn(format!("Console log file could not be written: {err}"));
+        }
+    }
+
+    /// The log file lines are written to, if on.
+    pub fn log_file(&self) -> Option<&std::path::Path> {
+        self.log_file.as_ref().map(|f| f.path())
+    }
+
+    /// Write out what waits in the log file's buffer (once a frame).
+    pub fn flush_log(&mut self) {
+        let Some(f) = self.log_file.as_mut() else {
+            return;
+        };
+        f.flush();
+        if let Some(err) = f.failed.take() {
+            self.log_file = None;
+            self.warn(format!("Console log file stopped: {err}"));
+        }
     }
 
     /// How many lines are kept before the oldest ones are dropped.

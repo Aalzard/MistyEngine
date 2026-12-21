@@ -2715,6 +2715,9 @@ mod parity_tests;
 #[path = "csharp_animation_tests.rs"]
 mod csharp_animation_tests;
 #[cfg(test)]
+#[path = "csharp_assets_tests.rs"]
+mod csharp_assets_tests;
+#[cfg(test)]
 mod scene_async_tests;
 #[cfg(test)]
 mod set_active_tests;

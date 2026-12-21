@@ -1560,7 +1560,23 @@ IEnumerator Start()
   `RaycastHit` (`point`, `normal`, `distance`, `collider`, `transform`, `rigidbody`); `LayerMask`
   (`GetMask`, `NameToLayer`, `LayerToName`).
 - `AudioSource`: `Play`, `Stop`, `Pause`, `UnPause`, `isPlaying`, `volume`, `pitch`, `loop`,
-  `mute`, `time`.
+  `mute`, `time`, `clip` (an `AudioClip` or null; set it, then `Play()`, to switch music or
+  reuse one source), `PlayOneShot(clip [, volumeScale])`, and the static
+  `AudioSource.PlayClipAtPoint(clip, position [, volume [, pitch]])` (a 3D one-shot at a point,
+  no Audio Source needed, like the Lua call). `clip` arguments take an `AudioClip` or a
+  project path. `AudioClip` (`new AudioClip(path)` or `Resources.LoadAudioClip(path)`):
+  `name`, `path`, `length` (seconds). Random footsteps:
+  `AudioSource.PlayClipAtPoint(steps[Random.Range(0, steps.Length)], transform.position, 1f, Random.Range(0.9f, 1.1f))`.
+- `Resources.LoadAudioClip(path)`, `Resources.LoadPhysicMaterial(path)` and
+  `Resources.Load<AudioClip>` / `Resources.Load<PhysicMaterial>`: by project path
+  (`"Assets/Audio/Step1.wav"`; `"Audio/Step1.wav"` also looks under `Assets/`), null when
+  there is no such file.
+- `Collider`: `attachedRigidbody`, `ClosestPoint`, `sharedPhysicMaterial` (also
+  `sharedMaterial`): the colliders' Physics Material, or null. Setting it changes every Box,
+  Sphere, Capsule and Mesh Collider of the object, at once in Play mode. `PhysicMaterial`:
+  `name`, `path`, `dynamicFriction`, `staticFriction`, `bounciness`, `frictionCombine`,
+  `bounceCombine` (read-only). Per-surface step sounds: read it from the `RaycastHit`,
+  `Collision` or `ControllerColliderHit` collider under the player.
 - `Animator` (same features as the Lua Animator): `SetFloat` / `GetFloat` (also damped:
   `SetFloat(name, value, dampTime, deltaTime)`), `SetInteger` / `GetInteger`, `SetBool` /
   `GetBool`, `SetTrigger`, `ResetTrigger`, `Play`, `CrossFade`, `CrossFadeInFixedTime`, `speed`,

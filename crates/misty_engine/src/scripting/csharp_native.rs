@@ -20,6 +20,9 @@ use parity::{animator_ik, contacts};
 #[path = "csharp_animation.rs"]
 mod anim;
 
+#[path = "csharp_assets.rs"]
+mod assets;
+
 // ---- the world, for callbacks from C# ------------------------------------------------------
 
 thread_local! {
@@ -170,6 +173,9 @@ pub(super) struct NativeApi {
     // ---- csharp_animation.rs ----
     animator_ext: extern "C" fn(u64, i32, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
     animation: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    // ---- csharp_assets.rs ----
+    physic_material: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    audio_ext: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
 }
 
 pub(super) static NATIVE_API: NativeApi = NativeApi {
@@ -239,6 +245,8 @@ pub(super) static NATIVE_API: NativeApi = NativeApi {
     physics_extra,
     animator_ext: anim::animator_ext,
     animation: anim::animation,
+    physic_material: assets::physic_material,
+    audio_ext: assets::audio_ext,
 };
 
 fn force_mode(m: i64) -> &'static str {

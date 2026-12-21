@@ -1,4 +1,4 @@
-//! Console panel: toolbar with Clear/Collapse/Error Pause, type counters, list and detail pane.
+//! Console panel: toolbar with Clear/Export/Collapse/Error Pause (⏷: Copy All, the log file), type counters, list and detail pane.
 //!
 //! The list draws only the rows in view (`ScrollArea::show_rows`), from the rows the console
 //! keeps ([`crate::console::Console::rows`]), so a frame costs the same however much was
@@ -20,6 +20,7 @@ const ROW_MARGIN: egui::Vec2 = egui::vec2(4.0, 3.0);
 pub fn show(ui: &mut Ui, state: &mut EditorState) {
     // A message naming a script line opens it in the Code Editor (link or double-click).
     let mut open_script: Option<String> = None;
+    let project_root = state.project.root.clone();
     let c = &mut state.console;
     let (n_info, n_warn, n_err) = (
         c.count(LogLevel::Info),
@@ -31,8 +32,25 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
         if ui.button(tr!("Clear")).clicked() {
             c.clear();
         }
+        let export = ui
+            .button(tr!("Export"))
+            .on_hover_text(tr!("Save the Console's lines to a text file"));
+        if export.clicked() {
+            export_dialog(c, &project_root);
+        }
         ui.menu_button("⏷", |ui| {
             ui.checkbox(&mut c.clear_on_play, tr!("Clear on Play"));
+            ui.separator();
+            if ui.button(tr!("Copy All")).clicked() {
+                ui.ctx().copy_text(c.export_text());
+                ui.close();
+            }
+            if ui.button(tr!("Export Log…")).clicked() {
+                export_dialog(c, &project_root);
+                ui.close();
+            }
+            ui.separator();
+            log_file_menu(ui, c, &project_root);
         });
         let (name, tip) = (tr!("Collapse"), tr!("Merge identical messages"));
         if toggle_button(ui, c.collapse, name, &tip).clicked() {
@@ -94,6 +112,59 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
     });
     if let Some(msg) = open_script {
         crate::panels::code_editor::open_console_location(state, &msg);
+    }
+}
+
+/// Ask where to save the Console's lines and write them there.
+fn export_dialog(c: &mut Console, root: &std::path::Path) {
+    let picked = rfd::FileDialog::new()
+        .set_title("Export Console Log")
+        .set_directory(root)
+        .set_file_name("Console.txt")
+        .add_filter("Text", &["txt", "log"])
+        .save_file();
+    let Some(path) = picked else { return };
+    match c.export_to(&path) {
+        Ok(lines) => c.info(format!("Console: {lines} lines saved to {}", path.display())),
+        Err(e) => c.warn(format!("Console log not saved to {}: {e}", path.display())),
+    }
+}
+
+/// The ⏷ menu's log file items: the switch (saved in Preferences) and Show Log File.
+fn log_file_menu(ui: &mut Ui, c: &mut Console, root: &std::path::Path) {
+    if let Some(on) = log_file_toggle(ui, c.log_file().is_some()) {
+        set_log_file(c, root, on);
+    }
+    let path = crate::console_file::path_for(root);
+    let label = crate::panels::project_menus::explorer_label();
+    let show = ui
+        .add_enabled(path.is_file(), egui::Button::new(tr!("Show Log File")))
+        .on_hover_text(format!("{label}: {}", path.display()));
+    if show.clicked() {
+        if let Err(e) = crate::explorer::show(&path, crate::explorer::Reveal::OpenFolders) {
+            c.warn(format!("Could not show {}: {e}", path.display()));
+        }
+        ui.close();
+    }
+}
+
+/// The "Write Log File" checkbox; the new value when it was clicked.
+pub fn log_file_toggle(ui: &mut Ui, now: bool) -> Option<bool> {
+    let mut on = now;
+    ui.checkbox(&mut on, tr!("Write Log File"))
+        .on_hover_text(tr!(
+            "Also write every Console line, uncut, to Library/Logs/Console.log in the \
+             project (the previous session's log is kept as Console-prev.log)"
+        ))
+        .changed()
+        .then_some(on)
+}
+
+/// Turn the log file on or off now and remember it in Preferences.
+pub fn set_log_file(c: &mut Console, root: &std::path::Path, on: bool) {
+    c.set_log_file(on.then(|| crate::console_file::path_for(root)));
+    if let Err(e) = crate::hub::config::set_console_log_file(on) {
+        c.warn(format!("Console log setting not saved: {e}"));
     }
 }
 
@@ -183,6 +254,16 @@ fn row(ui: &mut Ui, c: &Console, n: usize, height: f32) -> (Option<u64>, Option<
     let on_link = resp
         .interact_pointer_pos()
         .is_some_and(|p| link_rect.is_some_and(|r: egui::Rect| r.contains(p)));
+    resp.context_menu(|ui| {
+        if ui.button(tr!("Copy")).clicked() {
+            ui.ctx().copy_text(e.message.clone());
+            ui.close();
+        }
+        if ui.button(tr!("Copy All")).clicked() {
+            ui.ctx().copy_text(c.export_text());
+            ui.close();
+        }
+    });
     let open = (resp.double_clicked() || (resp.clicked() && on_link)).then(|| e.message.clone());
     (resp.clicked().then_some(row.index), open)
 }
