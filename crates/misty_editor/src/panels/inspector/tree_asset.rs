@@ -4,7 +4,8 @@
 //! (the renderer keeps drawing the old one meanwhile).
 
 use egui::{RichText, Ui};
-use misty_engine::trees::{CrownShape, TreeAsset, store};
+use misty_engine::trees::species::Species;
+use misty_engine::trees::{CrownShape, TreeAsset, TreeForm, store};
 
 use super::card::grid;
 use super::slots::texture_slot;
@@ -121,6 +122,35 @@ pub fn tree_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
                 t = preset;
             }
         }
+        // Real plant species (tropical biomes): their generated textures are written into the
+        // project when picked.
+        let mut picked = None;
+        egui::ComboBox::from_id_salt("tree_species")
+            .selected_text("Species ⏷")
+            .show_ui(ui, |ui| {
+                for sp in Species::ALL {
+                    if ui
+                        .selectable_label(false, format!("{} ({})", sp.name(), sp.scientific()))
+                        .clicked()
+                    {
+                        picked = Some(sp);
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Start from a real plant species (palms, ferns, rainforest trees, epiphytes)");
+        if let Some(sp) = picked {
+            let root = state.project.root.clone();
+            if let Err(e) = misty_engine::trees::plant_textures::write_missing(
+                &root,
+                sp.textures().iter().map(String::as_str),
+            ) {
+                state
+                    .console
+                    .log(crate::console::LogLevel::Error, format!("Plant textures: {e}"));
+            }
+            t = sp.asset();
+        }
     });
     ui.add_space(4.0);
 
@@ -150,12 +180,23 @@ pub fn tree_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
                 }
             });
             ui.end_row();
+            ui.label("Form").on_hover_text(
+                "Broadleaf: limbs and twigs with leaf clusters. Fronds: a plain stem topped by long arching leaves (palms, tree ferns, bananas; Crown Base 0 = a ground rosette)",
+            );
+            egui::ComboBox::from_id_salt("tree_form")
+                .selected_text(t.form.label())
+                .show_ui(ui, |ui| {
+                    for f in TreeForm::ALL {
+                        ui.selectable_value(&mut t.form, f, f.label());
+                    }
+                });
+            ui.end_row();
             slider(
                 ui,
                 "Height",
                 "From the foot to the top of the crown",
                 &mut t.height,
-                2.0..=40.0,
+                0.2..=60.0,
                 " m",
             );
             ui.label("Crown Shape");
@@ -287,6 +328,14 @@ pub fn tree_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
                 "Clumping",
                 "Leaves gather into rounded lumps with gaps between (cauliflower crowns)",
                 &mut t.clumping,
+                0.0..=1.0,
+                "",
+            );
+            slider(
+                ui,
+                "Epiphytes",
+                "Bromeliads and nest ferns perched on the trunk and limbs, from the leaf atlas's last cell",
+                &mut t.epiphytes,
                 0.0..=1.0,
                 "",
             );

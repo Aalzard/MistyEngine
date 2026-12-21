@@ -15,6 +15,8 @@ mod cache;
 pub mod from_model;
 pub mod generate;
 pub mod impostor;
+pub mod plant_textures;
+pub mod species;
 pub mod store;
 
 use std::path::Path;
@@ -69,6 +71,31 @@ impl CrownShape {
     }
 }
 
+/// How the plant is built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreeForm {
+    /// A trunk dividing into limbs and twigs carrying leaf clusters (oak, kapok, mahogany).
+    #[default]
+    Broadleaf,
+    /// An unbranched stem (or none) topped by a rosette of long arching leaves: palms, tree
+    /// ferns, bananas, ground ferns and bromeliads. `branches` is the number of leaves (fronds),
+    /// `branch_angle` how far the lowest ones lean out, `branch_curve` their arch (< 0 droops)
+    /// and `leaf_size` the width of the blade; the crown base is where the stem ends (0 = a
+    /// stemless rosette on the ground).
+    Fronds,
+}
+
+impl TreeForm {
+    pub const ALL: [TreeForm; 2] = [TreeForm::Broadleaf, TreeForm::Fronds];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TreeForm::Broadleaf => "Broadleaf",
+            TreeForm::Fronds => "Fronds (palm, fern, banana)",
+        }
+    }
+}
+
 /// How a tree moves in the wind (multipliers of the terrain's wind).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -96,6 +123,9 @@ impl Default for TreeWind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TreeAsset {
+    /// Broadleaf (limbs and twigs) or Fronds (palms, ferns, bananas, bromeliads).
+    #[serde(default, skip_serializing_if = "is_broadleaf")]
+    pub form: TreeForm,
     /// Changes the branching and leaves while keeping the overall shape.
     pub seed: u32,
     /// Metres from the foot to the top of the crown.
@@ -139,6 +169,10 @@ pub struct TreeAsset {
     /// crown of many sunlit lumps and dark hollows; 0 = clusters spread evenly over the crown).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub clumping: f32,
+    /// 0..1: epiphytes (bromeliads, nest ferns, orchids) perched on the trunk and limbs, drawn
+    /// from the leaf atlas's last cell (the other three are then the crown's leaves).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub epiphytes: f32,
     /// Bark tint (sRGB, multiplies the bark texture).
     pub bark_color: [f32; 3],
     /// Project-relative textures: bark albedo and normal map (square, tileable; u around the
@@ -182,6 +216,10 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 
+fn is_broadleaf(f: &TreeForm) -> bool {
+    *f == TreeForm::Broadleaf
+}
+
 /// Folder of the sample tree textures (SampleProject).
 pub const SAMPLE_TEXTURES: &str = "Assets/Trees/Textures";
 
@@ -194,6 +232,7 @@ impl TreeAsset {
     /// crown of dark green lobed leaves.
     pub fn oak() -> Self {
         Self {
+            form: TreeForm::Broadleaf,
             seed: 1,
             height: 14.0,
             crown_shape: CrownShape::Spreading,
@@ -213,6 +252,7 @@ impl TreeAsset {
             translucency: 0.6,
             crown_shading: 0.0,
             clumping: 0.0,
+            epiphytes: 0.0,
             bark_color: [1.0, 1.0, 1.0],
             bark_texture: sample_texture("OakBark"),
             bark_normal: sample_texture("OakBarkNormal"),
@@ -349,7 +389,8 @@ impl TreeAsset {
                 default
             };
         };
-        fix(&mut self.height, 1.0, 60.0, 14.0);
+        // Down to 20 cm: ground ferns and bromeliads are plants too.
+        fix(&mut self.height, 0.2, 60.0, 14.0);
         fix(&mut self.crown_width, 0.1, 2.0, 0.8);
         fix(&mut self.crown_base, 0.0, 0.9, 0.3);
         fix(&mut self.trunk_radius, 0.02, 2.0, 0.3);
@@ -365,6 +406,7 @@ impl TreeAsset {
         fix(&mut self.translucency, 0.0, 2.0, 0.6);
         fix(&mut self.crown_shading, 0.0, 1.0, 0.0);
         fix(&mut self.clumping, 0.0, 1.0, 0.0);
+        fix(&mut self.epiphytes, 0.0, 1.0, 0.0);
         for c in self.leaf_color.iter_mut().chain(&mut self.bark_color) {
             fix(c, 0.0, 2.0, 1.0);
         }

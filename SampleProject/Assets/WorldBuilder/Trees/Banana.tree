@@ -1,0 +1,43 @@
+{
+  "form": "Fronds",
+  "seed": 121,
+  "height": 5.0,
+  "crown_shape": "Round",
+  "crown_width": 0.95,
+  "crown_base": 0.55,
+  "trunk_radius": 0.14,
+  "leader": 1.0,
+  "trunk_bend": 0.1,
+  "branches": 9,
+  "branch_angle": 55.0,
+  "branch_curve": -0.35,
+  "twigs": 0,
+  "leaf_density": 1.0,
+  "leaf_size": 0.75,
+  "leaf_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "leaf_variation": 0.35,
+  "translucency": 0.7,
+  "bark_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "bark_texture": "Assets/WorldBuilder/Textures/Plants/BananaStem.png",
+  "bark_normal": "Assets/WorldBuilder/Textures/Plants/BananaStemNormal.png",
+  "leaf_texture": "Assets/WorldBuilder/Textures/Plants/BroadLeaf.png",
+  "leaf_normal": "",
+  "bark_roughness": "",
+  "bark_occlusion": "",
+  "bark_height": "",
+  "leaf_roughness": "",
+  "leaf_translucency": "",
+  "wind": {
+    "trunk_bend": 0.5,
+    "branch_sway": 1.6,
+    "leaf_flutter": 1.8
+  }
+}

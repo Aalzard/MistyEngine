@@ -29,9 +29,15 @@ local GRASS_STEPS = {
 }
 
 local FirstPersonController = {
-    walkSpeed = 4,
+    walkSpeed = 4, -- game pacing (m/s)
     runSpeed = 7,
     crouchSpeed = 2,
+    -- Real-World Scale (the Scene view's toolbar toggle, Physics.realWorldScale): human pacing.
+    realWalkSpeed = 1.4, -- an average walk, ~5 km/h
+    realRunSpeed = 3.3, -- a steady jog, ~12 km/h
+    realCrouchSpeed = 0.7,
+    realWalkStepLength = 0.75, -- a real step: ~1.9 steps a second at a walk
+    realRunStepLength = 1.2,
     accelerationTime = 0.12, -- SmoothDamp time towards the target speed (ground)
     decelerationTime = 0.08, -- ... and back to a stop
     airControl = 0.3, -- share of the ground acceleration available in the air
@@ -145,12 +151,22 @@ function Locomotion.new(t)
     }, Locomotion)
 end
 
+-- Walk, run and crouch speeds and the walk / run step lengths: game pacing, or human pacing
+-- while Real-World Scale is on (Scene view toolbar; Physics.realWorldScale in scripts).
+function Locomotion:pacing()
+    local t = self.t
+    if Physics ~= nil and Physics.realWorldScale then
+        return t.realWalkSpeed, t.realRunSpeed, t.realCrouchSpeed, t.realWalkStepLength, t.realRunStepLength
+    end
+    return t.walkSpeed, t.runSpeed, t.crouchSpeed, t.walkStepLength, t.runStepLength
+end
+
 -- The speed the input asks for.
 function Locomotion:targetSpeed(input)
-    local t = self.t
-    if self.crouching then return t.crouchSpeed end
-    if self.running then return t.runSpeed end
-    return t.walkSpeed
+    local walk, run, crouch = self:pacing()
+    if self.crouching then return crouch end
+    if self.running then return run end
+    return walk
 end
 
 -- Step the velocities for this frame. `input` = { move = Vector3-like {x, z} in world space
@@ -213,6 +229,7 @@ end
 -- `velocity` is the Character Controller's measured velocity.
 function Locomotion:afterMove(nowGrounded, velocity, dt)
     local t = self.t
+    local walkSpeed, runSpeed, _, walkStep, runStep = self:pacing()
     local vx, vz = velocity.x or 0, velocity.z or 0
     local speed = math.sqrt(vx * vx + vz * vz)
     self.speed = speed
@@ -233,9 +250,9 @@ function Locomotion:afterMove(nowGrounded, velocity, dt)
     -- Stride phase: one stride (two steps, left and right) per 2π, advanced by the distance
     -- walked, so the bob stops exactly when the feet do.
     if nowGrounded then
-        local run01 = clamp01((speed - t.walkSpeed) / math.max(0.01, t.runSpeed - t.walkSpeed))
+        local run01 = clamp01((speed - walkSpeed) / math.max(0.01, runSpeed - walkSpeed))
         -- (At least 1 cm: a Step Length of 0 made the phase NaN, and the camera with it.)
-        local step = math.max(0.01, t.walkStepLength + (t.runStepLength - t.walkStepLength) * run01)
+        local step = math.max(0.01, walkStep + (runStep - walkStep) * run01)
         local rate = speed / (2 * step) * 2 * math.pi
         self.phase = (self.phase + rate * dt) % (2 * math.pi)
         self.phaseRate = rate
@@ -256,7 +273,7 @@ function Locomotion:afterMove(nowGrounded, velocity, dt)
         self.state = "Crouch"
     elseif speed < 0.2 then
         self.state = "Idle"
-    elseif self.running and speed > t.walkSpeed + 0.3 then
+    elseif self.running and speed > walkSpeed + (runSpeed - walkSpeed) * 0.1 then
         self.state = "Run"
     else
         self.state = "Walk"
@@ -268,9 +285,10 @@ function Locomotion:publish(strafe, forward, turnRate, pitch)
     local s = self.signal
     s.state = self.state
     s.speed = self.speed
-    s.speed01 = clamp01(self.speed / math.max(0.01, self.t.runSpeed))
-    s.walkSpeed = self.t.walkSpeed
-    s.runSpeed = self.t.runSpeed
+    local walkSpeed, runSpeed = self:pacing()
+    s.speed01 = clamp01(self.speed / math.max(0.01, runSpeed))
+    s.walkSpeed = walkSpeed
+    s.runSpeed = runSpeed
     s.grounded = self.grounded
     s.airTime = self.airTime
     s.phase = self.phase

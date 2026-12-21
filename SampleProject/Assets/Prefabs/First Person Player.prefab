@@ -13,6 +13,7 @@
           "radius": 0.35,
           "skin_width": 0.08,
           "slope_limit": 50.0,
+          "slope_speed": 0.5,
           "step_offset": 0.35
         },
         "GameObject": {
@@ -244,11 +245,5 @@
       "parent": 2
     }
   ],
-  "version": 1,
-  "asset_guids": {
-    "Assets/Scripts/FirstPersonController.lua": "26f54e32ac4c42eb9b2ce4247b50b0b6",
-    "Assets/Scripts/HeadBobHorizontal.lua": "586d001572ad4a8ca362d8ddb8798665",
-    "Assets/Scripts/HeadBobRotation.lua": "0a7ee307706543f594b6c01818c3cba6",
-    "Assets/Scripts/HeadBobVertical.lua": "c10615a6c6894a5a93bda04dd303b711"
-  }
+  "version": 1
 }

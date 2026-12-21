@@ -1,0 +1,183 @@
+{
+  "name": "Cloud Forest",
+  "tone": [
+    0.3,
+    0.48,
+    0.28
+  ],
+  "flat": {
+    "texture": "Assets/WorldBuilder/Textures/Moss.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "slope": {
+    "texture": "Assets/WorldBuilder/Textures/Moss.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "cliff": {
+    "texture": "Assets/WorldBuilder/Textures/Rock.png",
+    "normal_map": null,
+    "tiling": 12.0
+  },
+  "shore": {
+    "texture": "Assets/WorldBuilder/Textures/Dirt.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "peak": {
+    "texture": "Assets/WorldBuilder/Textures/Rock.png",
+    "normal_map": null,
+    "tiling": 12.0
+  },
+  "slope_angle": 28.0,
+  "cliff_angle": 45.0,
+  "peak_height": 0.9,
+  "shore_width": 2.5,
+  "scatter": [
+    {
+      "name": "Strangler Fig",
+      "prefab": null,
+      "shape": "BroadleafTree",
+      "color": [
+        0.18,
+        0.38,
+        0.16
+      ],
+      "density": 2.5,
+      "min_spacing": 10.0,
+      "scale": [
+        0.6,
+        0.95
+      ],
+      "random_rotation": true,
+      "max_slope": 32.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Strangler Fig.tree"
+    },
+    {
+      "name": "Tree Fern",
+      "prefab": null,
+      "shape": "Palm",
+      "color": [
+        0.22,
+        0.44,
+        0.16
+      ],
+      "density": 7.0,
+      "min_spacing": 3.5,
+      "scale": [
+        0.8,
+        1.3
+      ],
+      "random_rotation": true,
+      "max_slope": 38.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Tree Fern.tree"
+    },
+    {
+      "name": "Birds Nest Fern",
+      "prefab": null,
+      "shape": "Fern",
+      "color": [
+        0.4,
+        0.6,
+        0.2
+      ],
+      "density": 6.0,
+      "min_spacing": 2.0,
+      "scale": [
+        0.8,
+        1.4
+      ],
+      "random_rotation": true,
+      "max_slope": 40.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Birds Nest Fern.tree"
+    },
+    {
+      "name": "Bromeliad",
+      "prefab": null,
+      "shape": "Fern",
+      "color": [
+        0.5,
+        0.3,
+        0.18
+      ],
+      "density": 8.0,
+      "min_spacing": 1.5,
+      "scale": [
+        0.8,
+        1.3
+      ],
+      "random_rotation": true,
+      "max_slope": 40.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Bromeliad.tree"
+    },
+    {
+      "name": "Sword Fern",
+      "prefab": null,
+      "shape": "Fern",
+      "color": [
+        0.24,
+        0.46,
+        0.16
+      ],
+      "density": 20.0,
+      "min_spacing": 1.3,
+      "scale": [
+        0.7,
+        1.2
+      ],
+      "random_rotation": true,
+      "max_slope": 40.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Sword Fern.tree"
+    },
+    {
+      "name": "Boulder",
+      "prefab": null,
+      "shape": "Boulder",
+      "color": [
+        0.38,
+        0.42,
+        0.34
+      ],
+      "density": 0.6,
+      "min_spacing": 6.0,
+      "scale": [
+        0.6,
+        1.8
+      ],
+      "random_rotation": true,
+      "max_slope": 55.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": true,
+      "tree": null
+    }
+  ]
+}

@@ -16,7 +16,7 @@ use std::ops::Range;
 
 use glam::{Vec2, Vec3};
 
-use super::{CrownShape, TreeAsset};
+use super::{CrownShape, TreeAsset, TreeForm};
 
 /// One vertex of a tree mesh (`tree.wgsl` `TreeIn`).
 #[repr(C)]
@@ -244,6 +244,9 @@ pub(super) struct Card {
     /// Crown ▸ Clumping: the lump the card belongs to (centre, radius), whose ball shapes its
     /// shading.
     pub lump: Option<(Vec3, f32)>,
+    /// Length along `up` as a share of `size` (1 = square; fronds and epiphyte leaves are
+    /// longer than wide).
+    pub stretch: f32,
 }
 
 /// The tree's skeleton and leaf cards, before meshing.
@@ -273,6 +276,9 @@ fn rotate(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
 const TRUNK_RINGS: f32 = 1.4;
 
 pub(super) fn skeleton(t: &TreeAsset) -> Skeleton {
+    if t.form == TreeForm::Fronds {
+        return fronds(t);
+    }
     let mut rng = Rng::new(t.seed as u64 * 7919 + 17);
     let crown = Crown::new(t);
     let h = t.height;
@@ -529,19 +535,202 @@ pub(super) fn skeleton(t: &TreeAsset) -> Skeleton {
                 up,
                 facing,
                 size: t.leaf_size * rng.range(0.8, 1.2) * scale,
-                cell: (rng.next() % 4) as u32,
+                // With epiphytes the atlas's last cell is theirs.
+                cell: (rng.next() % if t.epiphytes > 0.0 { 3 } else { 4 }) as u32,
                 weight: w,
                 phase: b.phase,
                 variation: rng.f(),
                 lump,
+                stretch: 1.0,
             });
             d += spacing * rng.range(0.6, 1.4) * scale * scale;
         }
         carry = d - len;
     }
 
+    epiphytes(t, &limbs[0], &main, &mut rng, &mut cards);
     limbs.extend(main);
     limbs.extend(side_branches.into_iter().map(|(_, b)| b));
+    Skeleton {
+        crown,
+        limbs,
+        cards,
+    }
+}
+
+/// Unit vector across a leaf lying along `tangent`, as level as it can be.
+fn lateral(tangent: Vec3, fallback: Vec3) -> Vec3 {
+    tangent
+        .cross(Vec3::Y)
+        .try_normalize()
+        .unwrap_or_else(|| fallback.cross(Vec3::Y).normalize_or(Vec3::X))
+}
+
+/// Tree ▸ Epiphytes: small rosettes of leaves (the atlas's last cell) perched on the upper trunk
+/// and in the forks and on the upper sides of the main limbs, as bromeliads and nest ferns
+/// grow on rainforest trees.
+fn epiphytes(t: &TreeAsset, trunk: &Limb, main: &[Limb], rng: &mut Rng, cards: &mut Vec<Card>) {
+    let amount = t.epiphytes.clamp(0.0, 1.0);
+    if amount <= 0.0 {
+        return;
+    }
+    let clumps = (amount * (6.0 + main.len() as f32 * 1.5)).round().max(1.0) as usize;
+    let size = (t.leaf_size * 0.55).clamp(0.15, 0.8);
+    for k in 0..clumps {
+        // Every third clump on the trunk's upper half, the rest on the limbs' inner halves.
+        let (limb, s) = if k % 3 == 0 || main.is_empty() {
+            (trunk, rng.range(0.45, 0.92))
+        } else {
+            (
+                &main[rng.next() as usize % main.len()],
+                rng.range(0.08, 0.55),
+            )
+        };
+        let (p, tangent, r, w) = limb.at(s);
+        // On the upper side of the bark (where water and litter collect).
+        let around = perpendicular(tangent);
+        let side = (around + Vec3::Y * 1.5).normalize_or(Vec3::Y);
+        let seat = p + (side - tangent * side.dot(tangent)).normalize_or(Vec3::Y) * r * 0.9;
+        let leaves = 5 + (rng.next() % 3) as usize;
+        let turn = rng.range(0.0, std::f32::consts::TAU);
+        for i in 0..leaves {
+            let a = turn + i as f32 / leaves as f32 * std::f32::consts::TAU;
+            let out = Vec3::new(a.cos(), 0.0, a.sin());
+            let up = (Vec3::Y * 1.1 + out * rng.range(0.6, 1.1)).normalize();
+            let facing = lateral(up, out).cross(up).normalize_or(Vec3::Y);
+            cards.push(Card {
+                anchor: seat,
+                up,
+                facing,
+                size: size * rng.range(0.8, 1.15),
+                cell: 3,
+                weight: w,
+                phase: limb.phase,
+                variation: rng.f(),
+                lump: None,
+                stretch: 1.4,
+            });
+        }
+    }
+}
+
+/// Form ▸ Fronds: a plain stem (none for a ground rosette) and a crown of long leaves arching
+/// out of its top, each covered by leaf cards end to end along its midrib.
+fn fronds(t: &TreeAsset) -> Skeleton {
+    let mut rng = Rng::new(t.seed as u64 * 7919 + 17);
+    let crown = Crown::new(t);
+    let h = t.height;
+    let tau = std::f32::consts::TAU;
+    let stem_top = crown.bottom.max(0.0);
+    let mut limbs = Vec::new();
+
+    // Stem: palms lean and curve (coconuts towards the light), tree ferns stand straight.
+    let lean_dir = {
+        let a = rng.range(0.0, tau);
+        Vec3::new(a.cos(), 0.0, a.sin())
+    };
+    let mut stem = Limb {
+        points: Vec::new(),
+        radii: Vec::new(),
+        weights: Vec::new(),
+        phase: 0.0,
+        level: 0,
+    };
+    let segments = 14;
+    // Planted a little below the ground (less for small rosettes, whose stem stays hidden).
+    let foot = -(0.3f32).min(0.02 + stem_top * 0.3);
+    for i in 0..=segments {
+        let s = i as f32 / segments as f32;
+        let y = foot + (stem_top - foot) * s;
+        // A bow: leans out, then turns back up near the top.
+        let bow = (s * 1.3).min(1.0).powf(1.6) - 0.25 * s * s;
+        stem.points
+            .push(Vec3::new(0.0, y, 0.0) + lean_dir * t.trunk_bend * h * 0.12 * bow);
+        // Palms barely taper; a swollen foot.
+        let flare = 1.0 + 0.5 * (-(y.max(0.0)) / 0.4).exp();
+        stem.radii.push(t.trunk_radius * (1.0 - 0.25 * s) * flare);
+        stem.weights.push(s * s * (stem_top / h) * 0.5);
+    }
+    let top = *stem.points.last().expect("stem has points");
+    let top_weight = *stem.weights.last().expect("stem has weights");
+    limbs.push(stem);
+
+    // Fronds: golden-angle spiral; the youngest stand up in the middle, the oldest lean out and
+    // droop under their weight.
+    let n = t.branches.max(1) as usize;
+    let golden = 2.399_963;
+    let reach = crown.radius.max(0.2);
+    let rise = (crown.top - stem_top).max(0.2);
+    let mut fronds = Vec::new();
+    for i in 0..n {
+        let age = (i as f32 + rng.range(0.2, 0.8)) / n as f32;
+        let azimuth = i as f32 * golden + rng.range(-0.25, 0.25);
+        let out = Vec3::new(azimuth.cos(), 0.0, azimuth.sin());
+        let angle = (t.branch_angle * (0.3 + 0.95 * age) + rng.range(-6.0, 6.0))
+            .to_radians()
+            .clamp(0.05, 2.2);
+        let leave = Vec3::Y * angle.cos() + out * angle.sin();
+        // Long enough to reach the crown's outline (sideways) or its top (upright).
+        let len =
+            (reach * angle.sin() + rise * angle.cos().max(0.0)).max(0.3) * rng.range(0.85, 1.08);
+        let droop = t.branch_curve * (0.35 + 0.65 * age);
+        let mut f = Limb {
+            points: Vec::new(),
+            radii: Vec::new(),
+            weights: Vec::new(),
+            phase: rng.f(),
+            level: 1,
+        };
+        let segs = 10;
+        let r0 = (t.trunk_radius * 0.22).clamp(0.004, 0.06);
+        for j in 0..=segs {
+            let u = j as f32 / segs as f32;
+            let mut p = top + leave * len * u + Vec3::Y * droop * len * 0.55 * u * u;
+            if j == 0 {
+                p = top - leave * r0;
+            }
+            f.points.push(p);
+            f.radii.push(r0 * (1.0 - 0.85 * u));
+            f.weights.push(top_weight + u.powf(1.3) * len / h);
+        }
+        fronds.push(f);
+    }
+
+    // Leaf cards end to end along each frond past its bare stalk, narrowing to the tip.
+    let mut cards = Vec::new();
+    let density = t.leaf_density.max(0.05);
+    for f in &fronds {
+        let len = f.length();
+        let stalk = 0.14;
+        let mut d = len * stalk;
+        while d < len * 0.98 {
+            let s = d / len;
+            let u = (s - stalk) / (1.0 - stalk);
+            let width =
+                t.leaf_size * (1.0 - 0.75 * u.powf(2.2)) * (0.75 + 0.25 * (u * 6.0).min(1.0));
+            let (p, tangent, _, w) = f.at(s);
+            let across = lateral(tangent, perpendicular(tangent));
+            // Leaflets spread level with a slight twist along the frond.
+            let facing = across.cross(tangent).try_normalize().unwrap_or(Vec3::Y);
+            let facing = rotate(facing, tangent, rng.range(-0.25, 0.25));
+            let size = width.max(0.02);
+            let stretch = 1.0;
+            cards.push(Card {
+                anchor: p,
+                up: tangent,
+                facing,
+                size,
+                cell: (rng.next() % 4) as u32,
+                weight: w,
+                phase: f.phase,
+                variation: rng.f(),
+                lump: None,
+                stretch,
+            });
+            d += size * stretch * 0.85 / density;
+        }
+    }
+    limbs.extend(fronds);
     Skeleton {
         crown,
         limbs,
@@ -716,6 +905,7 @@ fn mesh(t: &TreeAsset, sk: &Skeleton, detail: &Detail) -> TreeMesh {
             continue;
         }
         let size = c.size * grow;
+        let length = size * c.stretch;
         let side = c.up.cross(c.facing).normalize_or(Vec3::X);
         let base = c.anchor - c.up * size * 0.06;
         let fold = -c.facing * size * 0.14;
@@ -727,7 +917,7 @@ fn mesh(t: &TreeAsset, sk: &Skeleton, detail: &Detail) -> TreeMesh {
             for col in 0..3 {
                 let x = col as f32 * 0.5;
                 let y = row as f32 / (rows - 1) as f32;
-                let mut p = base + side * (x - 0.5) * size + c.up * y * size;
+                let mut p = base + side * (x - 0.5) * size + c.up * y * length;
                 if col == 1 {
                     p += fold;
                 }

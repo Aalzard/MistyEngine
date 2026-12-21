@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::trees::species::Species;
+
 /// File extension of biome assets.
 pub const EXTENSION: &str = "biome";
 /// Where presets and generated assets go.
@@ -77,10 +79,14 @@ pub enum ScatterShape {
     /// Small upright tuft.
     Grass,
     Cactus,
+    /// Tall bare stem + a flat crown of fronds (palms, tree ferns, bananas).
+    Palm,
+    /// Low wide rosette (ground ferns, bromeliads).
+    Fern,
 }
 
 impl ScatterShape {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::BroadleafTree,
         Self::PineTree,
         Self::Rock,
@@ -88,6 +94,8 @@ impl ScatterShape {
         Self::Bush,
         Self::Grass,
         Self::Cactus,
+        Self::Palm,
+        Self::Fern,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -98,6 +106,8 @@ impl ScatterShape {
             Self::Bush => "Bush",
             Self::Grass => "Grass Tuft",
             Self::Cactus => "Cactus",
+            Self::Palm => "Palm / Tree Fern",
+            Self::Fern => "Fern / Rosette",
         }
     }
 
@@ -249,12 +259,17 @@ pub enum Preset {
     Tundra,
     /// Ash plains and basalt flows.
     Volcanic,
-    /// Green coast with wide sandy beaches.
+    /// Green coast with wide sandy beaches and coconut palms.
     Coast,
+    /// Lowland tropical rainforest: emergent kapoks over a mahogany and fig canopy, açaí palms,
+    /// bananas in the gaps, ferns and bromeliads on a leaf-litter floor.
+    TropicalRainforest,
+    /// Montane cloud forest: tree ferns and epiphyte-laden figs on mossy slopes.
+    CloudForest,
 }
 
 /// Procedural textures the presets use (see [`super::textures`]), by file stem.
-pub const TEXTURES: [&str; 9] = [
+pub const TEXTURES: [&str; 11] = [
     "Grass",
     "Dirt",
     "Rock",
@@ -264,6 +279,8 @@ pub const TEXTURES: [&str; 9] = [
     "RedRock",
     "Basalt",
     "Ash",
+    "LeafLitter",
+    "Moss",
 ];
 
 /// Project path of a generated preset texture ("Assets/WorldBuilder/Textures/Rock.png").
@@ -301,8 +318,27 @@ fn item(
     }
 }
 
+/// A scatter item that becomes a real plant species as a terrain tree (`shape` stands in for
+/// it with the other Scatter Storage modes).
+#[allow(clippy::too_many_arguments)]
+fn plant(
+    species: Species,
+    shape: ScatterShape,
+    color: [f32; 3],
+    density: f32,
+    spacing: f32,
+    max_slope: f32,
+    scale: [f32; 2],
+) -> ScatterItem {
+    ScatterItem {
+        tree: Some(species.path()),
+        scale,
+        ..item(species.name(), shape, color, density, spacing, max_slope)
+    }
+}
+
 impl Preset {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Forest,
         Self::Desert,
         Self::Grassland,
@@ -313,6 +349,8 @@ impl Preset {
         Self::Tundra,
         Self::Volcanic,
         Self::Coast,
+        Self::TropicalRainforest,
+        Self::CloudForest,
     ];
 
     pub fn name(self) -> &'static str {
@@ -327,6 +365,8 @@ impl Preset {
             Self::Tundra => "Tundra",
             Self::Volcanic => "Volcanic",
             Self::Coast => "Coast",
+            Self::TropicalRainforest => "Tropical Rainforest",
+            Self::CloudForest => "Cloud Forest",
         }
     }
 
@@ -485,10 +525,168 @@ impl Preset {
                 shore_width: 7.0,
                 peak_height: 0.8,
                 scatter: vec![
-                    item("Palm", S::BroadleafTree, [0.3, 0.55, 0.22], 1.5, 7.0, 25.0),
+                    plant(
+                        Species::CoconutPalm,
+                        S::Palm,
+                        [0.3, 0.55, 0.22],
+                        1.5,
+                        7.0,
+                        25.0,
+                        [0.8, 1.15],
+                    ),
                     item("Bush", S::Bush, [0.3, 0.5, 0.2], 2.0, 3.0, 28.0),
                     item("Beach Grass", S::Grass, [0.6, 0.65, 0.35], 3.0, 1.5, 25.0),
                     item("Rock", S::Rock, [0.55, 0.52, 0.48], 0.3, 6.0, 55.0),
+                ],
+                ..base
+            },
+            Self::TropicalRainforest => Biome {
+                tone: [0.2, 0.42, 0.16],
+                flat: tex("LeafLitter", 5.0),
+                slope: tex("Moss", 6.0),
+                peak: tex("Moss", 6.0),
+                shore: tex("Dirt", 6.0),
+                slope_angle: 25.0,
+                cliff_angle: 42.0,
+                peak_height: 0.95,
+                scatter: vec![
+                    // Emergents tower over the canopy, far apart.
+                    plant(
+                        Species::Kapok,
+                        S::BroadleafTree,
+                        [0.2, 0.42, 0.14],
+                        0.25,
+                        28.0,
+                        22.0,
+                        [0.85, 1.15],
+                    ),
+                    plant(
+                        Species::Mahogany,
+                        S::BroadleafTree,
+                        [0.16, 0.36, 0.12],
+                        2.5,
+                        9.0,
+                        28.0,
+                        [0.8, 1.2],
+                    ),
+                    plant(
+                        Species::StranglerFig,
+                        S::BroadleafTree,
+                        [0.18, 0.4, 0.14],
+                        0.8,
+                        14.0,
+                        26.0,
+                        [0.8, 1.15],
+                    ),
+                    ScatterItem {
+                        // Açaí stands in the wet lowlands along the rivers.
+                        height_range: [0.0, 0.45],
+                        ..plant(
+                            Species::AcaiPalm,
+                            S::Palm,
+                            [0.24, 0.44, 0.16],
+                            3.0,
+                            4.0,
+                            22.0,
+                            [0.8, 1.2],
+                        )
+                    },
+                    plant(
+                        Species::Banana,
+                        S::Palm,
+                        [0.3, 0.52, 0.2],
+                        1.2,
+                        4.5,
+                        20.0,
+                        [0.8, 1.2],
+                    ),
+                    plant(
+                        Species::TreeFern,
+                        S::Palm,
+                        [0.2, 0.42, 0.14],
+                        1.0,
+                        5.0,
+                        32.0,
+                        [0.75, 1.2],
+                    ),
+                    plant(
+                        Species::SwordFern,
+                        S::Fern,
+                        [0.22, 0.46, 0.14],
+                        28.0,
+                        1.3,
+                        35.0,
+                        [0.7, 1.3],
+                    ),
+                    plant(
+                        Species::Bromeliad,
+                        S::Fern,
+                        [0.5, 0.3, 0.18],
+                        4.0,
+                        1.6,
+                        30.0,
+                        [0.8, 1.3],
+                    ),
+                    item("Rock", S::Rock, [0.4, 0.4, 0.36], 0.3, 5.0, 60.0),
+                ],
+                ..base
+            },
+            Self::CloudForest => Biome {
+                tone: [0.3, 0.48, 0.28],
+                flat: tex("Moss", 6.0),
+                slope: tex("Moss", 6.0),
+                peak: tex("Rock", 12.0),
+                shore: tex("Dirt", 6.0),
+                slope_angle: 28.0,
+                cliff_angle: 45.0,
+                peak_height: 0.9,
+                scatter: vec![
+                    plant(
+                        Species::StranglerFig,
+                        S::BroadleafTree,
+                        [0.18, 0.38, 0.16],
+                        2.5,
+                        10.0,
+                        32.0,
+                        [0.6, 0.95],
+                    ),
+                    plant(
+                        Species::TreeFern,
+                        S::Palm,
+                        [0.22, 0.44, 0.16],
+                        7.0,
+                        3.5,
+                        38.0,
+                        [0.8, 1.3],
+                    ),
+                    plant(
+                        Species::BirdsNestFern,
+                        S::Fern,
+                        [0.4, 0.6, 0.2],
+                        6.0,
+                        2.0,
+                        40.0,
+                        [0.8, 1.4],
+                    ),
+                    plant(
+                        Species::Bromeliad,
+                        S::Fern,
+                        [0.5, 0.3, 0.18],
+                        8.0,
+                        1.5,
+                        40.0,
+                        [0.8, 1.3],
+                    ),
+                    plant(
+                        Species::SwordFern,
+                        S::Fern,
+                        [0.24, 0.46, 0.16],
+                        20.0,
+                        1.3,
+                        40.0,
+                        [0.7, 1.2],
+                    ),
+                    item("Boulder", S::Boulder, [0.38, 0.42, 0.34], 0.6, 6.0, 55.0),
                 ],
                 ..base
             },

@@ -570,3 +570,116 @@ fn odd_models_make_trees_or_clear_errors() {
     drop(_scope);
     std::fs::remove_dir_all(root).ok();
 }
+
+/// Every plant species builds a sensible plant: about its height and crown width, within the
+/// triangle budget, leaves and bark present, its file round-tripping unchanged.
+#[test]
+fn plant_species_build_within_budget() {
+    use super::species::Species;
+    for sp in Species::ALL {
+        let t = sp.asset();
+        let mut clean = t.clone();
+        clean.sanitize();
+        assert_eq!(clean, t, "{sp:?} is already in range");
+        assert_eq!(TreeAsset::from_json(&t.to_json()).unwrap(), t, "{sp:?}");
+        let m = model(&t);
+        let tris = m.lods[0].triangles();
+        assert!(tris > 100 && tris < 30_000, "{sp:?}: LOD0 {tris}");
+        assert!(m.lods[1].triangles() < tris, "{sp:?}");
+        assert!(
+            !m.lods[0].leaves.is_empty() && !m.lods[0].bark.is_empty(),
+            "{sp:?}"
+        );
+        assert!(
+            m.max.y > t.height * 0.6 && m.max.y < t.height * 1.35,
+            "{sp:?}: top {} vs {}",
+            m.max.y,
+            t.height
+        );
+        let width = (m.max.x - m.min.x).max(m.max.z - m.min.z);
+        let want = t.height * t.crown_width;
+        assert!(
+            width > want * 0.5 && width < want * 1.8,
+            "{sp:?}: width {width} vs {want}"
+        );
+        for v in &m.lods[0].vertices {
+            assert!(Vec3::from(v.position).is_finite(), "{sp:?}");
+        }
+        assert!(!sp.scientific().is_empty() && Species::from_path(&sp.path()) == Some(sp));
+    }
+}
+
+/// Fronds: the stem is bare up to the crown base and the leaves sit around and above it, with
+/// palms' leaves reaching out about the crown's radius.
+#[test]
+fn fronds_crown_the_stem() {
+    use super::species::Species;
+    let t = Species::CoconutPalm.asset();
+    let m = model(&t);
+    let lod = &m.lods[0];
+    let base = t.height * t.crown_base;
+    let leaves = &lod.indices[lod.leaves.start as usize..lod.leaves.end as usize];
+    let low = leaves
+        .iter()
+        .filter(|&&i| lod.vertices[i as usize].position[1] < base * 0.5)
+        .count();
+    assert_eq!(low, 0, "no leaves on the lower stem");
+    let reach = leaves
+        .iter()
+        .map(|&i| {
+            let p = lod.vertices[i as usize].position;
+            glam::Vec2::new(p[0], p[2]).length()
+        })
+        .fold(0.0f32, f32::max);
+    let r = t.height * t.crown_width * 0.5;
+    assert!(reach > r * 0.6, "fronds reach {reach} of {r}");
+    // A ground rosette (no stem) keeps its leaves near the ground.
+    let fern = model(&Species::SwordFern.asset());
+    assert!(fern.max.y < 1.6, "{}", fern.max.y);
+}
+
+/// Epiphytes add clumps of cards from the atlas's last cell, and only then is that cell kept
+/// away from the crown's leaves.
+#[test]
+fn epiphytes_use_the_last_atlas_cell() {
+    let plain = TreeAsset::oak();
+    let sk = generate::skeleton(&plain);
+    assert!(sk.cards.iter().any(|c| c.cell == 3));
+    let loaded = TreeAsset {
+        epiphytes: 1.0,
+        ..TreeAsset::oak()
+    };
+    let sk2 = generate::skeleton(&loaded);
+    let epi = sk2.cards.iter().filter(|c| c.cell == 3).count();
+    assert!(epi >= 30, "{epi} epiphyte leaves");
+    // Perched on the trunk and limbs: inside the crown's reach, above the ground.
+    for c in sk2.cards.iter().filter(|c| c.cell == 3) {
+        assert!(c.anchor.y > 1.0 && c.anchor.is_finite());
+    }
+}
+
+/// The species' procedural textures: atlases with transparent gaps and solid leaves, barks
+/// opaque, every stem a species names can be generated.
+#[test]
+fn plant_textures_generate() {
+    use super::plant_textures::{self, generate as gen_tex};
+    for stem in plant_textures::all() {
+        let img = gen_tex(&stem).unwrap_or_else(|| panic!("{stem}"));
+        let (w, h) = img.dimensions();
+        assert_eq!(w, h, "{stem}");
+        let alpha: Vec<u8> = img.pixels().map(|p| p.0[3]).collect();
+        let clear = alpha.iter().filter(|&&a| a == 0).count() as f32 / alpha.len() as f32;
+        if plant_textures::LEAVES.contains(&stem.as_str()) {
+            assert!(clear > 0.05 && clear < 0.95, "{stem}: {clear} clear");
+        } else {
+            assert_eq!(clear, 0.0, "{stem}");
+        }
+    }
+    for sp in super::species::Species::ALL {
+        for stem in sp.textures() {
+            assert!(gen_tex(&stem).is_some(), "{sp:?}: {stem}");
+        }
+        assert!(!sp.textures().is_empty());
+    }
+    assert!(gen_tex("Nope").is_none());
+}

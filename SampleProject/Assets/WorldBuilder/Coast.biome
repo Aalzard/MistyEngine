@@ -36,9 +36,9 @@
   "shore_width": 7.0,
   "scatter": [
     {
-      "name": "Palm",
+      "name": "Coconut Palm",
       "prefab": null,
-      "shape": "BroadleafTree",
+      "shape": "Palm",
       "color": [
         0.3,
         0.55,
@@ -48,7 +48,7 @@
       "min_spacing": 7.0,
       "scale": [
         0.8,
-        1.3
+        1.15
       ],
       "random_rotation": true,
       "max_slope": 25.0,
@@ -56,7 +56,8 @@
         0.0,
         1.0
       ],
-      "align_to_normal": false
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Coconut Palm.tree"
     },
     {
       "name": "Bush",
@@ -79,7 +80,8 @@
         0.0,
         1.0
       ],
-      "align_to_normal": false
+      "align_to_normal": false,
+      "tree": null
     },
     {
       "name": "Beach Grass",
@@ -102,7 +104,8 @@
         0.0,
         1.0
       ],
-      "align_to_normal": false
+      "align_to_normal": false,
+      "tree": null
     },
     {
       "name": "Rock",
@@ -125,7 +128,8 @@
         0.0,
         1.0
       ],
-      "align_to_normal": true
+      "align_to_normal": true,
+      "tree": null
     }
   ]
 }

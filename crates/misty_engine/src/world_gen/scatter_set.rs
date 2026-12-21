@@ -72,6 +72,11 @@ pub fn shape_parts(shape: ScatterShape) -> Vec<(PrimitiveMesh, [f32; 3], [f32; 3
         ScatterShape::Bush => vec![(P::Sphere, [0.0, 0.45, 0.0], [1.7, 1.2, 1.7], Main)],
         ScatterShape::Grass => vec![(P::Capsule, [0.0, 0.25, 0.0], [0.22, 0.3, 0.22], Main)],
         ScatterShape::Cactus => vec![(P::Capsule, [0.0, 1.6, 0.0], [0.6, 1.6, 0.6], Main)],
+        ScatterShape::Palm => vec![
+            (P::Cylinder, [0.0, 3.5, 0.0], [0.3, 3.5, 0.3], Trunk),
+            (P::Sphere, [0.0, 7.2, 0.0], [5.0, 1.4, 5.0], Main),
+        ],
+        ScatterShape::Fern => vec![(P::Sphere, [0.0, 0.3, 0.0], [1.4, 0.6, 1.4], Main)],
     }
 }
 

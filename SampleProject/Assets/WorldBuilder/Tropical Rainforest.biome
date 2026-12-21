@@ -1,0 +1,255 @@
+{
+  "name": "Tropical Rainforest",
+  "tone": [
+    0.2,
+    0.42,
+    0.16
+  ],
+  "flat": {
+    "texture": "Assets/WorldBuilder/Textures/LeafLitter.png",
+    "normal_map": null,
+    "tiling": 5.0
+  },
+  "slope": {
+    "texture": "Assets/WorldBuilder/Textures/Moss.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "cliff": {
+    "texture": "Assets/WorldBuilder/Textures/Rock.png",
+    "normal_map": null,
+    "tiling": 12.0
+  },
+  "shore": {
+    "texture": "Assets/WorldBuilder/Textures/Dirt.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "peak": {
+    "texture": "Assets/WorldBuilder/Textures/Moss.png",
+    "normal_map": null,
+    "tiling": 6.0
+  },
+  "slope_angle": 25.0,
+  "cliff_angle": 42.0,
+  "peak_height": 0.95,
+  "shore_width": 2.5,
+  "scatter": [
+    {
+      "name": "Kapok",
+      "prefab": null,
+      "shape": "BroadleafTree",
+      "color": [
+        0.2,
+        0.42,
+        0.14
+      ],
+      "density": 0.25,
+      "min_spacing": 28.0,
+      "scale": [
+        0.85,
+        1.15
+      ],
+      "random_rotation": true,
+      "max_slope": 22.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Kapok.tree"
+    },
+    {
+      "name": "Mahogany",
+      "prefab": null,
+      "shape": "BroadleafTree",
+      "color": [
+        0.16,
+        0.36,
+        0.12
+      ],
+      "density": 2.5,
+      "min_spacing": 9.0,
+      "scale": [
+        0.8,
+        1.2
+      ],
+      "random_rotation": true,
+      "max_slope": 28.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Mahogany.tree"
+    },
+    {
+      "name": "Strangler Fig",
+      "prefab": null,
+      "shape": "BroadleafTree",
+      "color": [
+        0.18,
+        0.4,
+        0.14
+      ],
+      "density": 0.8,
+      "min_spacing": 14.0,
+      "scale": [
+        0.8,
+        1.15
+      ],
+      "random_rotation": true,
+      "max_slope": 26.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Strangler Fig.tree"
+    },
+    {
+      "name": "Acai Palm",
+      "prefab": null,
+      "shape": "Palm",
+      "color": [
+        0.24,
+        0.44,
+        0.16
+      ],
+      "density": 3.0,
+      "min_spacing": 4.0,
+      "scale": [
+        0.8,
+        1.2
+      ],
+      "random_rotation": true,
+      "max_slope": 22.0,
+      "height_range": [
+        0.0,
+        0.45
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Acai Palm.tree"
+    },
+    {
+      "name": "Banana",
+      "prefab": null,
+      "shape": "Palm",
+      "color": [
+        0.3,
+        0.52,
+        0.2
+      ],
+      "density": 1.2,
+      "min_spacing": 4.5,
+      "scale": [
+        0.8,
+        1.2
+      ],
+      "random_rotation": true,
+      "max_slope": 20.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Banana.tree"
+    },
+    {
+      "name": "Tree Fern",
+      "prefab": null,
+      "shape": "Palm",
+      "color": [
+        0.2,
+        0.42,
+        0.14
+      ],
+      "density": 1.0,
+      "min_spacing": 5.0,
+      "scale": [
+        0.75,
+        1.2
+      ],
+      "random_rotation": true,
+      "max_slope": 32.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Tree Fern.tree"
+    },
+    {
+      "name": "Sword Fern",
+      "prefab": null,
+      "shape": "Fern",
+      "color": [
+        0.22,
+        0.46,
+        0.14
+      ],
+      "density": 28.0,
+      "min_spacing": 1.3,
+      "scale": [
+        0.7,
+        1.3
+      ],
+      "random_rotation": true,
+      "max_slope": 35.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Sword Fern.tree"
+    },
+    {
+      "name": "Bromeliad",
+      "prefab": null,
+      "shape": "Fern",
+      "color": [
+        0.5,
+        0.3,
+        0.18
+      ],
+      "density": 4.0,
+      "min_spacing": 1.6,
+      "scale": [
+        0.8,
+        1.3
+      ],
+      "random_rotation": true,
+      "max_slope": 30.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": false,
+      "tree": "Assets/WorldBuilder/Trees/Bromeliad.tree"
+    },
+    {
+      "name": "Rock",
+      "prefab": null,
+      "shape": "Rock",
+      "color": [
+        0.4,
+        0.4,
+        0.36
+      ],
+      "density": 0.3,
+      "min_spacing": 5.0,
+      "scale": [
+        0.6,
+        1.8
+      ],
+      "random_rotation": true,
+      "max_slope": 60.0,
+      "height_range": [
+        0.0,
+        1.0
+      ],
+      "align_to_normal": true,
+      "tree": null
+    }
+  ]
+}

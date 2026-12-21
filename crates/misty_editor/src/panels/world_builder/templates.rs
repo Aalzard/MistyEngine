@@ -27,6 +27,7 @@ pub fn thumbnail_png(t: Template) -> &'static [u8] {
         Template::Canyon => include_bytes!("../../../assets/world_templates/Canyon.png"),
         Template::Tundra => include_bytes!("../../../assets/world_templates/Tundra.png"),
         Template::Volcanic => include_bytes!("../../../assets/world_templates/Volcanic.png"),
+        Template::Rainforest => include_bytes!("../../../assets/world_templates/Rainforest.png"),
     }
 }
 

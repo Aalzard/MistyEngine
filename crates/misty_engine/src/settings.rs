@@ -26,6 +26,12 @@ pub struct PhysicsSettings {
     pub queries_hit_triggers: bool,
     /// Layer Collision Matrix: layer pairs that don't collide (unchecked boxes), smaller first.
     pub ignored_layer_pairs: Vec<[u8; 2]>,
+    /// Real-World Scale (the Scene view toolbar's toggle): human pacing instead of game pacing.
+    /// Character Controllers with Slope Speed follow the incline fully, like people hiking, and
+    /// scripts read it as `Physics.realWorldScale` (the First Person Player then walks at
+    /// ~1.4 m/s). Left out of the file while off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub real_world_scale: bool,
 }
 
 impl PhysicsSettings {
@@ -60,6 +66,7 @@ impl Default for PhysicsSettings {
             max_steps_per_frame: 8,
             queries_hit_triggers: true,
             ignored_layer_pairs: Vec::new(),
+            real_world_scale: false,
         }
     }
 }
