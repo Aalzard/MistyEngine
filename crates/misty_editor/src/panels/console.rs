@@ -125,7 +125,10 @@ fn export_dialog(c: &mut Console, root: &std::path::Path) {
         .save_file();
     let Some(path) = picked else { return };
     match c.export_to(&path) {
-        Ok(lines) => c.info(format!("Console: {lines} lines saved to {}", path.display())),
+        Ok(lines) => c.info(format!(
+            "Console: {lines} lines saved to {}",
+            path.display()
+        )),
         Err(e) => c.warn(format!("Console log not saved to {}: {e}", path.display())),
     }
 }

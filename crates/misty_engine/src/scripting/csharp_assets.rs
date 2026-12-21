@@ -37,13 +37,22 @@ fn combine_index(c: Combine) -> f32 {
 fn collider_materials(w: &World, e: hecs::Entity) -> Option<Vec<Option<String>>> {
     let world = &w.scene.world;
     let slots: Vec<Option<String>> = [
-        world.get::<&BoxCollider>(e).ok().map(|c| c.material.clone()),
-        world.get::<&SphereCollider>(e).ok().map(|c| c.material.clone()),
+        world
+            .get::<&BoxCollider>(e)
+            .ok()
+            .map(|c| c.material.clone()),
+        world
+            .get::<&SphereCollider>(e)
+            .ok()
+            .map(|c| c.material.clone()),
         world
             .get::<&CapsuleCollider>(e)
             .ok()
             .map(|c| c.material.clone()),
-        world.get::<&MeshCollider>(e).ok().map(|c| c.material.clone()),
+        world
+            .get::<&MeshCollider>(e)
+            .ok()
+            .map(|c| c.material.clone()),
     ]
     .into_iter()
     .flatten()
@@ -124,18 +133,18 @@ pub(super) extern "C" fn physic_material(
         })
         .unwrap_or(MISSING),
         2 => with_world(|w| match load_material(w, &path) {
-                Some(m) => {
-                    v[..5].copy_from_slice(&[
-                        m.dynamic_friction,
-                        m.static_friction,
-                        m.bounciness,
-                        combine_index(m.friction_combine),
-                        combine_index(m.bounce_combine),
-                    ]);
-                    1
-                }
-                None => 0,
-            })
+            Some(m) => {
+                v[..5].copy_from_slice(&[
+                    m.dynamic_friction,
+                    m.static_friction,
+                    m.bounciness,
+                    combine_index(m.friction_combine),
+                    combine_index(m.bounce_combine),
+                ]);
+                1
+            }
+            None => 0,
+        })
         .unwrap_or(0),
         _ => 0,
     }
@@ -169,12 +178,9 @@ pub(super) extern "C" fn audio_ext(
         })
         .unwrap_or(0),
         1 => with_object(id, |w, e| {
-            w.scene
-                .world
-                .get::<&AudioSource>(e)
-                .map_or(MISSING, |s| {
-                    write_text(s.clip.as_deref().unwrap_or(""), buf, cap)
-                })
+            w.scene.world.get::<&AudioSource>(e).map_or(MISSING, |s| {
+                write_text(s.clip.as_deref().unwrap_or(""), buf, cap)
+            })
         })
         .unwrap_or(MISSING),
         2 => with_object(id, |w, e| {

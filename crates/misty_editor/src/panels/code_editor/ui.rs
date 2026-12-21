@@ -1024,7 +1024,8 @@ fn preferences(ctx: &egui::Context, s: &mut EditorState) {
                     console.warn(format!("Console size not saved: {e}"));
                 }
             }
-            if let Some(on) = crate::panels::console::log_file_toggle(ui, console.log_file().is_some())
+            if let Some(on) =
+                crate::panels::console::log_file_toggle(ui, console.log_file().is_some())
             {
                 crate::panels::console::set_log_file(console, project, on);
             }

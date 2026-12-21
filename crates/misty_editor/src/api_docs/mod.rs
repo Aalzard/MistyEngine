@@ -34,6 +34,7 @@ pub const SOURCES: &[(&str, &str)] = sources!(
     "component_ops.rs",
     "csharp.rs",
     "csharp_animation.rs",
+    "csharp_assets.rs",
     "csharp_fields.rs",
     "csharp_input.rs",
     "csharp_native.rs",

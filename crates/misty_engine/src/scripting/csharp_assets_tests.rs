@@ -79,8 +79,12 @@ fn run(
 ) {
     let _root = crate::assets::scoped_root(root);
     let (audio, log) = Audio::null(root.to_path_buf());
-    let mut rt =
-        Runtime::start_with_audio(scene, root.to_path_buf(), &ProjectSettings::default(), audio);
+    let mut rt = Runtime::start_with_audio(
+        scene,
+        root.to_path_buf(),
+        &ProjectSettings::default(),
+        audio,
+    );
     let mut time = Time::default();
     let mut logs = Vec::new();
     for _ in 0..frames {
@@ -163,10 +167,18 @@ public class T : MonoBehaviour
         ]
     );
     assert_eq!(
-        scene.world.get::<&BoxCollider>(ground).unwrap().material.as_deref(),
+        scene
+            .world
+            .get::<&BoxCollider>(ground)
+            .unwrap()
+            .material
+            .as_deref(),
         Some("Assets/Physics/Metal.physicmat")
     );
-    assert_eq!(scene.world.get::<&SphereCollider>(ball).unwrap().material, None);
+    assert_eq!(
+        scene.world.get::<&SphereCollider>(ball).unwrap().material,
+        None
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

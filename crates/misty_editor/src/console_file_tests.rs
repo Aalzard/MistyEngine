@@ -5,10 +5,8 @@ use super::*;
 use crate::console::{Console, LogLevel};
 
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "misty_console_file_{name}_{}",
-        std::process::id()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("misty_console_file_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -17,7 +15,11 @@ fn temp_dir(name: &str) -> PathBuf {
 #[test]
 fn a_line_as_text_indents_the_further_lines() {
     assert_eq!(
-        format_line("12:03:04", LogLevel::Error, "boom\nat Foo.cs:3\nat Bar.cs:9"),
+        format_line(
+            "12:03:04",
+            LogLevel::Error,
+            "boom\nat Foo.cs:3\nat Bar.cs:9"
+        ),
         "[12:03:04] Error: boom\n    at Foo.cs:3\n    at Bar.cs:9\n"
     );
     assert_eq!(
@@ -94,9 +96,15 @@ fn the_log_file_has_every_line_uncut_even_ones_the_console_dropped() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.starts_with("Misty Engine "), "{}", &text[..80]);
     assert!(text.contains("] Info: before the file opened\n"));
-    assert!(text.contains("] Info: line 0\n"), "dropped from the Console, kept in the file");
+    assert!(
+        text.contains("] Info: line 0\n"),
+        "dropped from the Console, kept in the file"
+    );
     assert!(text.contains("] Info: line 999\n"));
-    assert!(text.contains(&long), "the file gets the line before the Console cuts it");
+    assert!(
+        text.contains(&long),
+        "the file gets the line before the Console cuts it"
+    );
     assert!(!c.export_text().contains("line 0\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -152,7 +160,11 @@ fn a_full_file_starts_again() {
     f.flush();
     let size = std::fs::metadata(&path).unwrap().len();
     assert!(size < MAX_FILE_BYTES, "{size}");
-    assert!(std::fs::read_to_string(&path).unwrap().contains("after the restart"));
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("after the restart")
+    );
     assert!(std::fs::metadata(previous_path(&path)).unwrap().len() > MAX_FILE_BYTES / 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

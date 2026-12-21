@@ -793,6 +793,13 @@
 "Open in the Code Editor" = "Kod Düzenleyici'de aç"
 "Console Lines" = "Konsol Satırları"
 "How many messages the Console keeps. Older ones are dropped; the counters still count them" = "Konsolun kaç ileti tutacağı. Daha eskileri atılır; sayaçlar onları saymayı sürdürür"
+"Export" = "Dışa Aktar"
+"Copy All" = "Tümünü Kopyala"
+"Export Log…" = "Günlüğü Dışa Aktar…"
+"Show Log File" = "Günlük Dosyasını Göster"
+"Write Log File" = "Günlük Dosyası Yaz"
+"Save the Console's lines to a text file" = "Konsol satırlarını bir metin dosyasına kaydet"
+"Also write every Console line, uncut, to Library/Logs/Console.log in the project (the previous session's log is kept as Console-prev.log)" = "Her Konsol satırını kesmeden projedeki Library/Logs/Console.log dosyasına da yaz (önceki oturumun günlüğü Console-prev.log olarak saklanır)"
 
 [dialogs]
 "Scene Has Been Modified" = "Sahne Değiştirildi"
