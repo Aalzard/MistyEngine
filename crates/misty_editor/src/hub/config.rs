@@ -67,6 +67,10 @@ pub struct HubConfig {
     /// default ([`crate::console::DEFAULT_CAPACITY`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub console_lines: Option<usize>,
+    /// Edit ▸ Preferences ▸ Console Log File: every Console line is also written to
+    /// `<Project>/Library/Logs/Console.log`; `None` = on (the default).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub console_log_file: Option<bool>,
     /// The editor has offered the Editor Layout tour (once, on the first launch).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub layout_tour_offered: bool,
@@ -231,6 +235,21 @@ pub fn set_console_lines(lines: usize) -> Result<(), String> {
     let path = config_path().ok_or("no config folder")?;
     let mut c = HubConfig::load(&path);
     c.console_lines = (lines != crate::console::DEFAULT_CAPACITY).then_some(lines);
+    c.save(&path)
+}
+
+/// Whether the Console writes its log file (Preferences; on unless turned off).
+pub fn console_log_file() -> bool {
+    config_path()
+        .and_then(|p| HubConfig::load(&p).console_log_file)
+        .unwrap_or(true)
+}
+
+/// Save whether the Console writes its log file (the default, on, is not stored).
+pub fn set_console_log_file(on: bool) -> Result<(), String> {
+    let path = config_path().ok_or("no config folder")?;
+    let mut c = HubConfig::load(&path);
+    c.console_log_file = (!on).then_some(false);
     c.save(&path)
 }
 

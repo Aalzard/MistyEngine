@@ -350,25 +350,38 @@ pub fn register(lua: &Lua) -> Result<()> {
             with_world(lua, |w| w.physics.closest_point(e, p.0).map(LVec3))
         })?,
     )?;
-    // `Physics.gravity` reads and writes the live world.
+    // `Physics.gravity` and `Physics.realWorldScale` read and write the live world.
     let meta = lua.create_table()?;
     meta.set(
         "__index",
         lua.create_function(|lua, (_, key): (Table, String)| match key.as_str() {
-            "gravity" => with_world(lua, |w| Some(LVec3(w.physics.gravity()))),
-            _ => Ok(None),
+            "gravity" => {
+                let g = with_world(lua, |w| w.physics.gravity())?;
+                mlua::IntoLua::into_lua(LVec3(g), lua)
+            }
+            // Off (game pacing) outside a running game, so scripts can always ask.
+            "realWorldScale" => Ok(Value::Boolean(
+                lua.app_data_ref::<World>()
+                    .is_some_and(|w| w.physics.real_world_scale()),
+            )),
+            _ => Ok(Value::Nil),
         })?,
     )?;
     meta.set(
         "__newindex",
-        lua.create_function(|lua, (t, key, v): (Table, String, Value)| {
-            if key == "gravity" {
-                let g = super::api::vec_args(lua, &[v])?;
-                with_world(lua, |w| w.physics.set_gravity(g))
-            } else {
-                t.raw_set(key, v)
-            }
-        })?,
+        lua.create_function(
+            |lua, (t, key, v): (Table, String, Value)| match key.as_str() {
+                "gravity" => {
+                    let g = super::api::vec_args(lua, &[v])?;
+                    with_world(lua, |w| w.physics.set_gravity(g))
+                }
+                "realWorldScale" => {
+                    let on = v.as_boolean().unwrap_or(false);
+                    with_world(lua, |w| w.physics.set_real_world_scale(on))
+                }
+                _ => t.raw_set(key, v),
+            },
+        )?,
     )?;
     physics.set_metatable(Some(meta))?;
     g.set("Physics", physics)?;

@@ -26,6 +26,7 @@ pub enum Template {
     Canyon,
     Tundra,
     Volcanic,
+    Rainforest,
 }
 
 /// A stamp a template places (terrain-local metres; yaw in degrees).
@@ -48,7 +49,7 @@ pub struct Setup {
 const REFERENCE: f32 = 600.0;
 
 impl Template {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Desert,
         Self::Forest,
         Self::Mountains,
@@ -57,6 +58,7 @@ impl Template {
         Self::Canyon,
         Self::Tundra,
         Self::Volcanic,
+        Self::Rainforest,
     ];
 
     pub fn label(self) -> &'static str {
@@ -69,6 +71,7 @@ impl Template {
             Self::Canyon => "Canyon",
             Self::Tundra => "Tundra",
             Self::Volcanic => "Volcanic",
+            Self::Rainforest => "Rainforest",
         }
     }
 
@@ -82,6 +85,9 @@ impl Template {
             Self::Canyon => "Mesas cut by deep channels and a river gorge.",
             Self::Tundra => "Snowfields, a frozen lake and a mountain ridge.",
             Self::Volcanic => "A volcano rising from the sea over ash plains and basalt.",
+            Self::Rainforest => {
+                "Lowland rainforest along a winding river, with a cloud-forest ridge of tree ferns."
+            }
         }
     }
 
@@ -96,6 +102,7 @@ impl Template {
             Self::Canyon => Preset::RockyBadlands,
             Self::Tundra => Preset::Tundra,
             Self::Volcanic => Preset::Volcanic,
+            Self::Rainforest => Preset::TropicalRainforest,
         }
     }
 
@@ -208,6 +215,12 @@ impl Template {
                 base(G::Islands, 0.35, 240.0, 0.55, 7, 2.4, 666),
                 erosion(3, 0.5, 20, 38.0, 0.4),
                 12.0,
+            ),
+            Self::Rainforest => (
+                120.0,
+                base(G::RollingHills, 0.4, 240.0, 0.5, 6, 2.0, 1847),
+                erosion(6, 0.6, 15, 40.0, 0.4),
+                14.0,
             ),
         }
     }
@@ -499,6 +512,41 @@ impl Template {
                     (0.5, 0.5, 0.05),
                     0.0,
                     stamp(40.0, 0.0, water(WaterMode::Sea)),
+                ),
+            ],
+            Self::Rainforest => vec![
+                (
+                    "Cloud Ridge",
+                    (0.5, 0.85, 0.0),
+                    10.0,
+                    stamp(
+                        190.0,
+                        0.6,
+                        mountain(M::Ridge, 0.5 * height, BlendMode::Add, 0.5),
+                    ),
+                ),
+                (
+                    "Cloud Forest",
+                    (0.5, 0.86, 0.0),
+                    0.0,
+                    stamp(130.0, 0.55, zone(Preset::CloudForest)),
+                ),
+                (
+                    "River",
+                    (0.5, 0.5, 0.0),
+                    0.0,
+                    river(
+                        &[
+                            [-300.0, -40.0],
+                            [-170.0, -110.0],
+                            [-40.0, -20.0],
+                            [90.0, -120.0],
+                            [300.0, -60.0],
+                        ],
+                        12.0,
+                        3.0,
+                        18.0,
+                    ),
                 ),
             ],
         }

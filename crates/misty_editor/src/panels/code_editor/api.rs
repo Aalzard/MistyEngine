@@ -72,6 +72,7 @@ Physics|DefaultRaycastLayers|DefaultRaycastLayers|Every layer but Ignore Raycast
 Physics|AllLayers|AllLayers|Every layer
 Physics|IgnoreRaycastLayer|IgnoreRaycastLayer|The Ignore Raycast layer mask
 Physics|gravity|gravity|World gravity (Vector3, settable while playing)
+Physics|realWorldScale|realWorldScale|Real-World Scale on (human pacing; the Scene view's 1:1 toggle), settable while playing
 Physics2D|Raycast|Raycast(origin, direction [, distance [, layerMask]])|Nearest 2D hit or nil (point, normal, distance, gameObject, …); z is ignored
 Physics2D|RaycastAll|RaycastAll(origin, direction [, distance [, layerMask]])|Every 2D hit, nearest first
 Vector3|new|new(x, y, z)|A new vector

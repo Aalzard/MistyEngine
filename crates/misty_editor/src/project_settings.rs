@@ -131,6 +131,12 @@ pub fn install_accessibility(s: &EditorState) {
 }
 
 /// Clamp, save, and apply what can change live (time scale while playing).
+/// Tooltip of Real-World Scale (Project Settings ▸ Physics and the Scene view toolbar).
+pub const REAL_WORLD_SCALE_TIP: &str = "Real-World Scale: human pacing instead of game pacing. \
+The First Person Player walks at ~1.4 m/s (5 km/h) and jogs at ~3.3 m/s, and Character \
+Controllers with a Slope Speed slow down uphill and on steep descents like people hiking. \
+Scripts read it as Physics.realWorldScale. Works in Play mode too.";
+
 pub fn changed(s: &mut EditorState) {
     s.project_settings.sanitize();
     s.project_settings.apply_globals();
@@ -146,6 +152,10 @@ pub fn changed(s: &mut EditorState) {
     if s.play.in_play_mode() {
         s.time.time_scale = s.project_settings.time.time_scale;
         s.time.maximum_delta = s.project_settings.time.maximum_allowed_timestep;
+        let real = s.project_settings.physics.real_world_scale;
+        if let Some(rt) = s.runtime.as_mut() {
+            rt.set_real_world_scale(real);
+        }
     }
 }
 
@@ -315,6 +325,9 @@ fn physics(ui: &mut Ui, settings: &mut ProjectSettings) -> bool {
         "Raycasts, sphere casts and overlap queries also return trigger colliders.",
         |ui| ui.checkbox(&mut p.queries_hit_triggers, "").changed(),
     );
+    edited |= row(ui, "Real-World Scale", REAL_WORLD_SCALE_TIP, |ui| {
+        ui.checkbox(&mut p.real_world_scale, "").changed()
+    });
     ui.add_space(6.0);
     ui.weak("Friction and Bounciness are set on each collider.");
     ui.add_space(8.0);

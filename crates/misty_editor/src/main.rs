@@ -32,6 +32,7 @@ mod cloth_tools;
 mod commands;
 mod component_ops;
 mod console;
+mod console_file;
 #[cfg(test)]
 mod edit_stall_tests;
 mod editor_scripts;

@@ -1,0 +1,43 @@
+{
+  "form": "Fronds",
+  "seed": 113,
+  "height": 15.0,
+  "crown_shape": "Round",
+  "crown_width": 0.42,
+  "crown_base": 0.85,
+  "trunk_radius": 0.08,
+  "leader": 1.0,
+  "trunk_bend": 0.25,
+  "branches": 12,
+  "branch_angle": 60.0,
+  "branch_curve": -0.75,
+  "twigs": 0,
+  "leaf_density": 1.0,
+  "leaf_size": 1.1,
+  "leaf_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "leaf_variation": 0.35,
+  "translucency": 0.7,
+  "bark_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "bark_texture": "Assets/WorldBuilder/Textures/Plants/PalmBark.png",
+  "bark_normal": "Assets/WorldBuilder/Textures/Plants/PalmBarkNormal.png",
+  "leaf_texture": "Assets/WorldBuilder/Textures/Plants/PalmFrond.png",
+  "leaf_normal": "",
+  "bark_roughness": "",
+  "bark_occlusion": "",
+  "bark_height": "",
+  "leaf_roughness": "",
+  "leaf_translucency": "",
+  "wind": {
+    "trunk_bend": 0.6,
+    "branch_sway": 1.4,
+    "leaf_flutter": 1.3
+  }
+}

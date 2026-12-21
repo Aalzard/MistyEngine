@@ -1,0 +1,45 @@
+{
+  "seed": 107,
+  "height": 26.0,
+  "crown_shape": "Spreading",
+  "crown_width": 1.05,
+  "crown_base": 0.3,
+  "trunk_radius": 0.9,
+  "leader": 0.1,
+  "trunk_bend": 0.45,
+  "branches": 10,
+  "branch_angle": 70.0,
+  "branch_curve": 0.1,
+  "twigs": 10,
+  "leaf_density": 1.3,
+  "leaf_size": 1.9,
+  "leaf_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "leaf_variation": 0.4,
+  "translucency": 0.45,
+  "crown_shading": 0.65,
+  "clumping": 0.6,
+  "epiphytes": 0.85,
+  "bark_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "bark_texture": "Assets/WorldBuilder/Textures/Plants/SmoothBark.png",
+  "bark_normal": "Assets/WorldBuilder/Textures/Plants/SmoothBarkNormal.png",
+  "leaf_texture": "Assets/WorldBuilder/Textures/Plants/RainforestLeaves.png",
+  "leaf_normal": "",
+  "bark_roughness": "",
+  "bark_occlusion": "",
+  "bark_height": "",
+  "leaf_roughness": "",
+  "leaf_translucency": "",
+  "wind": {
+    "trunk_bend": 0.7,
+    "branch_sway": 0.9,
+    "leaf_flutter": 1.0
+  }
+}

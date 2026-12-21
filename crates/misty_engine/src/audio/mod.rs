@@ -130,6 +130,8 @@ pub struct Audio {
     bad_clips: HashSet<String>,
     /// Capture time (the Recorder), `None` in real time.
     capture: Option<Capture>,
+    /// Clip lengths in seconds by path (`None`: not a readable clip), see [`Audio::clip_length`].
+    clip_lengths: HashMap<String, Option<f32>>,
 }
 
 /// The Recorder's hold on the mix: capture time and the taps not yet handed to the graph (the
@@ -157,6 +159,7 @@ impl Audio {
 
     /// Load clips again on their next play (their import settings changed).
     pub fn forget_clips(&mut self) {
+        self.clip_lengths.clear();
         if let Some(b) = self.backend.as_mut() {
             b.forget_clips();
         }
@@ -253,6 +256,7 @@ impl Audio {
             logs: Vec::new(),
             bad_clips: HashSet::new(),
             capture: None,
+            clip_lengths: HashMap::new(),
         }
     }
 
@@ -488,6 +492,37 @@ impl Audio {
                 false
             }
         }
+    }
+
+    /// Whether the project path `clip` is a sound file that exists (`Resources.LoadAudioClip`).
+    pub fn clip_exists(&self, clip: &str) -> bool {
+        is_clip(clip)
+            && crate::vfs::project_file(&self.root, clip).is_ok_and(|p| crate::vfs::is_file(&p))
+    }
+
+    /// Length in seconds of the clip at the project path `clip` (`AudioClip.length`); `None`
+    /// when there is no such clip or it can't be read. A WAV's length comes from its header,
+    /// other formats are decoded once; the answer is kept.
+    pub fn clip_length(&mut self, clip: &str) -> Option<f32> {
+        if let Some(len) = self.clip_lengths.get(clip) {
+            return *len;
+        }
+        let len = crate::vfs::project_file(&self.root, clip)
+            .ok()
+            .filter(|_| is_clip(clip))
+            .and_then(|path| crate::vfs::read(path).ok())
+            .and_then(|bytes| {
+                wav::duration_of_bytes(&bytes).or_else(|| {
+                    let data = kira::sound::static_sound::StaticSoundData::from_cursor(
+                        std::io::Cursor::new(bytes),
+                    )
+                    .ok()?;
+                    (data.sample_rate > 0)
+                        .then(|| data.frames.len() as f32 / data.sample_rate as f32)
+                })
+            });
+        self.clip_lengths.insert(clip.to_owned(), len);
+        len
     }
 
     /// `AudioSource.PlayClipAtPoint(clip, position [, volume])`: a fully 3D one-shot at a

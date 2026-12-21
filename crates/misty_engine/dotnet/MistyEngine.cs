@@ -1070,6 +1070,35 @@ namespace Misty
             v[0] = position;
             return Internal.Native.api.physicsExtra(9, EntityId, 0, v, 0, 0, 0) == 1 ? v[0] : position;
         }
+
+        /// <summary>The Physics Material of this object's colliders (null for none: they use
+        /// their own Friction / Bounciness). Setting it changes every Box, Sphere, Capsule and
+        /// Mesh Collider of the object, at once in Play mode; null clears it.</summary>
+        public unsafe PhysicMaterial sharedPhysicMaterial
+        {
+            get
+            {
+                char* buf = stackalloc char[512];
+                int n;
+                n = Internal.Native.api.physicMaterial(id, 0, null, 0, null, buf, 512);
+                if (n < 0) throw Internal.Native.Missing("Collider");
+                if (n == 0) return null;
+                if (n <= 512) return PhysicMaterial.Load(new string(buf, 0, n));
+                var big = new char[n];
+                fixed (char* p = big) n = Math.Clamp(Internal.Native.api.physicMaterial(id, 0, null, 0, null, p, big.Length), 0, big.Length);
+                return PhysicMaterial.Load(new string(big, 0, n));
+            }
+            set
+            {
+                string path = value?.path ?? "";
+                int r;
+                fixed (char* p = path) r = Internal.Native.api.physicMaterial(id, 1, p, path.Length, null, null, 0);
+                if (r == -1) throw Internal.Native.Missing("Collider");
+                if (r == -2) throw new ArgumentException($"{path} is not a Physics Material");
+            }
+        }
+        /// <summary>Same as sharedPhysicMaterial (the familiar engine's name).</summary>
+        public PhysicMaterial sharedMaterial { get => sharedPhysicMaterial; set => sharedPhysicMaterial = value; }
     }
 
     public sealed class BoxCollider : Collider { internal BoxCollider(ulong id) : base(id) { } }
@@ -1148,6 +1177,14 @@ namespace Misty
         {
             get { Vector3 v; Internal.Native.api.gravity(0, &v); return v; }
             set => Internal.Native.api.gravity(1, &value);
+        }
+
+        /// <summary>Real-World Scale (the Scene view toolbar toggle): human pacing, ~1.4 m/s
+        /// walks; Character Controllers with a Slope Speed follow the incline fully.</summary>
+        public static bool realWorldScale
+        {
+            get { Vector3 v = default; Internal.Native.api.gravity(2, &v); return v.x != 0f; }
+            set { Vector3 v = new Vector3(value ? 1f : 0f, 0f, 0f); Internal.Native.api.gravity(3, &v); }
         }
 
         static bool Cast(Vector3 origin, Vector3 direction, float radius, out RaycastHit hit, float maxDistance, int layerMask)
@@ -1338,6 +1375,185 @@ namespace Misty
         public bool mute { get => Get(3) != 0; set => Set(3, value ? 1 : 0); }
         /// <summary>Playback position in seconds.</summary>
         public float time { get => Get(4); set => Set(4, value); }
+
+        internal static int Ext(ulong id, int op, string path, float* v = null, char* buf = null, int cap = 0)
+        {
+            path ??= "";
+            fixed (char* p = path) return Internal.Native.api.audioExt(id, op, p, path.Length, v, buf, cap);
+        }
+
+        /// <summary>The clip Play() plays (null for none). Set it, then call Play(), to switch
+        /// music or reuse one source for many sounds.</summary>
+        public AudioClip clip
+        {
+            get
+            {
+                char* buf = stackalloc char[256];
+                int n = Ext(id, 1, null, null, buf, 256);
+                if (n < 0) throw Internal.Native.Missing("AudioSource");
+                if (n > 256)
+                {
+                    var big = new char[n];
+                    fixed (char* p = big) n = Math.Clamp(Ext(id, 1, null, null, p, big.Length), 0, big.Length);
+                    return n == 0 ? null : new AudioClip(new string(big, 0, n));
+                }
+                return n == 0 ? null : new AudioClip(new string(buf, 0, n));
+            }
+            set
+            {
+                if (Ext(id, 2, value?.path) < 0) throw Internal.Native.Missing("AudioSource");
+            }
+        }
+
+        /// <summary>Play `clip` once on top of what this source plays, through its volume,
+        /// 3D settings and Output group (footsteps, hits). False when it could not start.</summary>
+        public bool PlayOneShot(AudioClip clip, float volumeScale = 1f) => PlayOneShot(clip?.path, volumeScale);
+        /// <summary>PlayOneShot with the clip's project path ("Assets/Audio/Step1.wav").</summary>
+        public bool PlayOneShot(string clipPath, float volumeScale = 1f)
+        {
+            if (string.IsNullOrEmpty(clipPath)) return false;
+            float* v = stackalloc float[8];
+            v[0] = volumeScale;
+            int r = Ext(id, 4, clipPath, v);
+            if (r < 0) throw Internal.Native.Missing("AudioSource");
+            return r == 1;
+        }
+
+        /// <summary>Play a clip once at a fixed point in the world, fully 3D, with no Audio
+        /// Source needed (loaded by path, like the Lua call). `pitch` is the playback speed
+        /// (1 = normal; vary it a little for footsteps). False when it could not start.</summary>
+        public static bool PlayClipAtPoint(string clipPath, Vector3 position, float volume = 1f, float pitch = 1f)
+        {
+            if (string.IsNullOrEmpty(clipPath)) return false;
+            float* v = stackalloc float[8];
+            v[0] = position.x; v[1] = position.y; v[2] = position.z;
+            v[3] = volume; v[4] = pitch;
+            return Ext(0, 0, clipPath, v) == 1;
+        }
+        public static bool PlayClipAtPoint(AudioClip clip, Vector3 position, float volume = 1f, float pitch = 1f) =>
+            PlayClipAtPoint(clip?.path, position, volume, pitch);
+    }
+
+    /// <summary>A sound file of the project (.wav, .ogg, .mp3), named by its path. Get one with
+    /// Resources.LoadAudioClip, from AudioSource.clip, or `new AudioClip("Assets/Audio/Step1.wav")`.</summary>
+    public sealed unsafe class AudioClip
+    {
+        /// <summary>The project path, like "Assets/Audio/Step1.wav".</summary>
+        public readonly string path;
+        float? cachedLength;
+
+        public AudioClip(string path) { this.path = (path ?? "").Replace('\\', '/'); }
+
+        /// <summary>The file name without its extension ("Step1").</summary>
+        public string name => System.IO.Path.GetFileNameWithoutExtension(path);
+
+        /// <summary>Length in seconds (0 when the file can't be read). The first call reads
+        /// the file (a WAV only its header); later calls are free.</summary>
+        public float length
+        {
+            get
+            {
+                if (cachedLength is float l) return l;
+                float* v = stackalloc float[8];
+                float len = AudioSource.Ext(0, 3, path, v) == 1 ? v[0] : 0f;
+                cachedLength = len;
+                return len;
+            }
+        }
+
+        public static bool operator ==(AudioClip a, AudioClip b) =>
+            a is null ? b is null : !(b is null) && a.path == b.path;
+        public static bool operator !=(AudioClip a, AudioClip b) => !(a == b);
+        public override bool Equals(object obj) => obj is AudioClip c && c.path == path;
+        public override int GetHashCode() => path.GetHashCode();
+        public override string ToString() => name;
+    }
+
+    /// <summary>How two colliders' friction or bounciness are combined (the higher rule of the
+    /// two wins: Average &lt; Minimum &lt; Multiply &lt; Maximum).</summary>
+    public enum PhysicMaterialCombine { Average = 0, Minimum = 1, Multiply = 2, Maximum = 3 }
+
+    /// <summary>A Physics Material asset (.physicmat): friction and bounciness of a collider's
+    /// surface. Read it from Collider.sharedPhysicMaterial (also on a hit's or contact's
+    /// collider) to tell grass from metal, for example for step sounds.</summary>
+    public sealed unsafe class PhysicMaterial
+    {
+        /// <summary>The project path, like "Assets/Physics/Grass.physicmat".</summary>
+        public readonly string path;
+        public readonly float dynamicFriction;
+        public readonly float staticFriction;
+        public readonly float bounciness;
+        public readonly PhysicMaterialCombine frictionCombine;
+        public readonly PhysicMaterialCombine bounceCombine;
+
+        PhysicMaterial(string path, float* v)
+        {
+            this.path = path;
+            dynamicFriction = v[0];
+            staticFriction = v[1];
+            bounciness = v[2];
+            frictionCombine = (PhysicMaterialCombine)(int)v[3];
+            bounceCombine = (PhysicMaterialCombine)(int)v[4];
+        }
+
+        /// <summary>The material at a project path, or null when there is no such Physics
+        /// Material.</summary>
+        internal static PhysicMaterial Load(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            path = path.Replace('\\', '/');
+            float* v = stackalloc float[8];
+            int r;
+            fixed (char* p = path) r = Internal.Native.api.physicMaterial(0, 2, p, path.Length, v, null, 0);
+            return r == 1 ? new PhysicMaterial(path, v) : null;
+        }
+
+        /// <summary>The file name without its extension ("Grass").</summary>
+        public string name => System.IO.Path.GetFileNameWithoutExtension(path);
+
+        public static bool operator ==(PhysicMaterial a, PhysicMaterial b) =>
+            a is null ? b is null : !(b is null) && a.path == b.path;
+        public static bool operator !=(PhysicMaterial a, PhysicMaterial b) => !(a == b);
+        public override bool Equals(object obj) => obj is PhysicMaterial m && m.path == path;
+        public override int GetHashCode() => path.GetHashCode();
+        public override string ToString() => name;
+    }
+
+    /// <summary>Loads assets by their project path ("Assets/Audio/Step1.wav"; "Audio/Step1.wav"
+    /// also finds it under Assets).</summary>
+    public static unsafe class Resources
+    {
+        static string Under(string path, Func<string, bool> exists)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            path = path.Replace('\\', '/');
+            if (exists(path)) return path;
+            if (!path.StartsWith("Assets/") && exists("Assets/" + path)) return "Assets/" + path;
+            return null;
+        }
+
+        /// <summary>The sound file at `path`, or null when there is none.</summary>
+        public static AudioClip LoadAudioClip(string path)
+        {
+            var found = Under(path, p => AudioSource.Ext(0, 5, p) == 1);
+            return found == null ? null : new AudioClip(found);
+        }
+
+        /// <summary>The Physics Material at `path`, or null when there is none.</summary>
+        public static PhysicMaterial LoadPhysicMaterial(string path)
+        {
+            PhysicMaterial m = null;
+            Under(path, p => (m = PhysicMaterial.Load(p)) != null);
+            return m;
+        }
+
+        /// <summary>LoadAudioClip or LoadPhysicMaterial, by type.</summary>
+        public static T Load<T>(string path) where T : class
+        {
+            if (typeof(T) == typeof(AudioClip)) return LoadAudioClip(path) as T;
+            if (typeof(T) == typeof(PhysicMaterial)) return LoadPhysicMaterial(path) as T;
+            throw new NotSupportedException($"Resources.Load<{typeof(T).Name}> is not supported; use AudioClip or PhysicMaterial");
+        }
     }
 
     /// <summary>The object's Character Controller: a capsule moved with Move / SimpleMove that
@@ -3670,6 +3886,9 @@ namespace Misty.Internal
         // ---- csharp_animation.rs ----
         public delegate* unmanaged<ulong, int, int, char*, int, float*, char*, int, int> animatorExt;
         public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> animation;
+        // ---- csharp_assets.rs ----
+        public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> physicMaterial;
+        public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> audioExt;
     }
 
     /// <summary>Same layout as `HitData` in csharp_native.rs.</summary>

@@ -411,6 +411,16 @@ impl Physics {
         &self.settings
     }
 
+    /// Project Settings ▸ Physics ▸ Real-World Scale (`Physics.realWorldScale` in scripts).
+    pub fn real_world_scale(&self) -> bool {
+        self.settings.real_world_scale
+    }
+
+    /// Switch Real-World Scale on the live world (the Scene view toggle in Play mode, scripts).
+    pub fn set_real_world_scale(&mut self, on: bool) {
+        self.settings.real_world_scale = on;
+    }
+
     /// The Profiler's Physics module counters for this frame (`steps` fixed steps ran).
     pub fn report_profiler(&self, steps: u32) {
         use crate::profiler::{Counter, set_counter};

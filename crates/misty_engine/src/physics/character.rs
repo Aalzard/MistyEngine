@@ -73,6 +73,16 @@ pub fn tobler_factor(grade: f32) -> f32 {
 
 /// `motion` with its horizontal part scaled for walking over ground with `normal`, blended by
 /// `strength` (0 = unchanged, 1 = Tobler's function).
+/// How strongly a controller's speed follows the incline: its Slope Speed, or fully (like people
+/// hiking) under Project Settings ▸ Physics ▸ Real-World Scale. A Slope Speed of 0 stays off.
+pub fn slope_strength(slope_speed: f32, real_world_scale: bool) -> f32 {
+    if real_world_scale && slope_speed > 0.0 {
+        1.0
+    } else {
+        slope_speed
+    }
+}
+
 pub fn slope_scaled(motion: Vec3, normal: Vec3, strength: f32) -> Vec3 {
     let strength = strength.clamp(0.0, 1.0);
     let flat = Vec3::new(motion.x, 0.0, motion.z);
@@ -205,7 +215,8 @@ impl Physics {
             return c.grounded;
         }
         let motion = if c.grounded {
-            slope_scaled(motion, c.ground_normal, c.settings.slope_speed)
+            let strength = slope_strength(c.settings.slope_speed, self.settings.real_world_scale);
+            slope_scaled(motion, c.ground_normal, strength)
         } else {
             motion
         };

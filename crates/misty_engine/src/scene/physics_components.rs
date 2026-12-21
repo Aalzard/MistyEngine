@@ -163,6 +163,9 @@ impl Default for SpringJoint {
     }
 }
 
+/// Slope Speed of a new Character Controller: on, halfway to full hiking pace changes.
+pub const DEFAULT_SLOPE_SPEED: f32 = 0.5;
+
 /// Capsule moved by scripts with `Move` / `SimpleMove`: slides along walls, climbs steps and
 /// slopes, isn't pushed by physics.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,8 +181,9 @@ pub struct CharacterController {
     pub min_move_distance: f32,
     /// How much walking speed follows the ground's incline (0 = not at all, 1 = like people
     /// hiking): slower uphill, a little faster down gentle slopes, careful on steep descents.
-    /// Left out of files while 0, so scenes saved before it existed stay unchanged.
-    #[serde(skip_serializing_if = "super::audio_components::defaults::is_zero")]
+    /// New controllers start at 0.5; files saved before the field existed load as 0 (off), so
+    /// they keep moving as they did.
+    #[serde(default)]
     pub slope_speed: f32,
     pub center: Vec3,
     pub radius: f32,
@@ -193,7 +197,7 @@ impl Default for CharacterController {
             step_offset: 0.3,
             skin_width: 0.08,
             min_move_distance: 0.001,
-            slope_speed: 0.0,
+            slope_speed: DEFAULT_SLOPE_SPEED,
             center: Vec3::ZERO,
             radius: 0.5,
             height: 2.0,

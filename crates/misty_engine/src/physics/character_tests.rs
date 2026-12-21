@@ -26,7 +26,15 @@ fn world(x: f32) -> (Scene, Entity) {
     );
     let e = scene.spawn("Player", None);
     scene.set_transform(e, Transform::from_position(Vec3::new(x, 1.3, 0.0)));
-    scene.add(e, CharacterController::default());
+    // Slope Speed off: these tests measure collisions, steps and the slope limit at a constant
+    // walking speed (Slope Speed has its own tests below).
+    scene.add(
+        e,
+        CharacterController {
+            slope_speed: 0.0,
+            ..Default::default()
+        },
+    );
     (scene, e)
 }
 
@@ -196,7 +204,57 @@ fn slope_scaling_follows_the_walking_direction() {
 /// Slope Speed on, and it reports the ramp's normal while standing on it.
 #[test]
 fn slope_speed_slows_controllers_on_ramps() {
-    let run = |slope_speed: f32, dir: f32| {
+    let run = |slope_speed: f32, dir: f32| ramp_walk(slope_speed, dir, false);
+    let (flat_up, ..) = run(0.0, 1.0);
+    let (slow_up, normal, a) = run(1.0, 1.0);
+    let (slow_down, ..) = run(1.0, -1.0);
+    assert!(
+        (normal.y - a.cos()).abs() < 0.02 && normal.x < -0.2,
+        "ramp normal: {normal}"
+    );
+    assert!(
+        slow_up < flat_up * 0.6,
+        "uphill {slow_up} vs ignoring the slope {flat_up}"
+    );
+    assert!(
+        slow_down > slow_up * 1.3,
+        "a 27% descent beats the climb: {slow_down} vs {slow_up}"
+    );
+}
+
+/// New controllers have Slope Speed on; old files without it load with it off; Real-World Scale
+/// makes any Slope Speed above 0 follow the incline fully (and leaves 0 alone).
+#[test]
+fn slope_speed_defaults_and_real_world_scale() {
+    assert_eq!(CharacterController::default().slope_speed, 0.5);
+    let old: CharacterController = serde_json::from_str(r#"{ "slope_limit": 45.0 }"#).unwrap();
+    assert_eq!(
+        old.slope_speed, 0.0,
+        "files saved before Slope Speed keep walking as they did"
+    );
+    let saved = serde_json::to_string(&CharacterController::default()).unwrap();
+    let back: CharacterController = serde_json::from_str(&saved).unwrap();
+    assert_eq!(back.slope_speed, 0.5, "{saved}");
+    assert_eq!(super::character::slope_strength(0.5, true), 1.0);
+    assert_eq!(super::character::slope_strength(0.0, true), 0.0);
+    assert_eq!(super::character::slope_strength(0.5, false), 0.5);
+
+    let (half, ..) = ramp_walk(0.5, 1.0, false);
+    let (full, ..) = ramp_walk(1.0, 1.0, false);
+    let (real, ..) = ramp_walk(0.5, 1.0, true);
+    let (off_real, ..) = ramp_walk(0.0, 1.0, true);
+    assert!(full < half * 0.9, "full {full} vs half {half}");
+    assert!(
+        (real - full).abs() < 0.05,
+        "real-world {real} = full {full}"
+    );
+    assert!(off_real > half, "Slope Speed 0 stays off: {off_real}");
+}
+
+/// Walk 2 s at 1.4 m/s up (`dir` 1) or down (-1) a 15° ramp: distance along X, the ground
+/// normal and the ramp angle.
+fn ramp_walk(slope_speed: f32, dir: f32, real_world: bool) -> (f32, Vec3, f32) {
+    {
         let mut scene = Scene::new("t");
         // A 15° ramp rising towards +X, wide and long, centred on the origin.
         let a = 15f32.to_radians();
@@ -221,6 +279,7 @@ fn slope_speed_slows_controllers_on_ramps() {
             },
         );
         let mut physics = Physics::build(&scene, Vec3::new(0.0, -9.81, 0.0));
+        physics.set_real_world_scale(real_world);
         walk(&mut physics, &mut scene, e, Vec3::ZERO, 0.5);
         let start = scene.world_position(e).x;
         walk(
@@ -232,22 +291,7 @@ fn slope_speed_slows_controllers_on_ramps() {
         );
         let normal = physics.character_ground_normal(e);
         ((scene.world_position(e).x - start).abs(), normal, a)
-    };
-    let (flat_up, ..) = run(0.0, 1.0);
-    let (slow_up, normal, a) = run(1.0, 1.0);
-    let (slow_down, ..) = run(1.0, -1.0);
-    assert!(
-        (normal.y - a.cos()).abs() < 0.02 && normal.x < -0.2,
-        "ramp normal: {normal}"
-    );
-    assert!(
-        slow_up < flat_up * 0.6,
-        "uphill {slow_up} vs ignoring the slope {flat_up}"
-    );
-    assert!(
-        slow_down > slow_up * 1.3,
-        "a 27% descent beats the climb: {slow_down} vs {slow_up}"
-    );
+    }
 }
 
 #[test]

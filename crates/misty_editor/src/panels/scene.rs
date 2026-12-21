@@ -890,6 +890,7 @@ fn draw_cone(painter: &egui::Painter, center: Pos2, base: Pos2, color: Color32) 
 fn toolbar(ui: &mut Ui, state: &mut EditorState) {
     let s = &mut *state;
     let mut quality_edited = false;
+    let mut settings_edited = false;
     panel_toolbar(ui, |ui| {
         let pivot = if s.pivot_center {
             tr!("Center")
@@ -924,6 +925,19 @@ fn toolbar(ui: &mut Ui, state: &mut EditorState) {
         if snap_button.inner.clicked() {
             s.snap.grid_snap = !s.snap.grid_snap;
             crate::snap_window::changed(s);
+        }
+        // Real-World Scale: game pacing ⇄ human pacing (~1.4 m/s walks, hiking slopes).
+        let real = &mut s.project_settings.physics.real_world_scale;
+        if toggle_button(
+            ui,
+            *real,
+            "1:1",
+            crate::project_settings::REAL_WORLD_SCALE_TIP,
+        )
+        .clicked()
+        {
+            *real = !*real;
+            settings_edited = true;
         }
         let sv = &mut s.scene_view;
         let quality = &mut s.project_settings.quality;
@@ -1004,8 +1018,8 @@ fn toolbar(ui: &mut Ui, state: &mut EditorState) {
                 });
         });
     });
-    // Same save and live update as Project Settings ▸ Quality.
-    if quality_edited {
+    // Same save and live update as Project Settings ▸ Quality / Physics.
+    if quality_edited || settings_edited {
         crate::project_settings::changed(state);
     }
 }

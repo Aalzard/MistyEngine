@@ -549,6 +549,10 @@ public class Faller : MonoBehaviour
         rb = GetComponent<Rigidbody>();
         Debug.Log("rb " + (rb != null) + " collider " + (GetComponent<Collider>() != null)
             + " no audio " + (GetComponent<AudioSource>() == null) + " gravity " + Physics.gravity.y.ToString("F2"));
+        bool wasReal = Physics.realWorldScale;
+        Physics.realWorldScale = true;
+        Debug.Log("real " + wasReal + " " + Physics.realWorldScale + " gravity kept " + Physics.gravity.y.ToString("F2"));
+        Physics.realWorldScale = false;
         rb.mass = 2.5f;
         Debug.Log("mass " + rb.mass);
         bool hit = Physics.Raycast(new Vector3(5, 3, 0), Vector3.down, out RaycastHit h, 100f);
@@ -612,6 +616,7 @@ public class Faller : MonoBehaviour
     let t = texts(&logs);
     for want in [
         "rb True collider True no audio True gravity -9.81",
+        "real False True gravity kept -9.81",
         "mass 2.5",
         "ray True Ground 3.00 1",
         "miss False",

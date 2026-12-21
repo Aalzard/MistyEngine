@@ -1,6 +1,40 @@
 Misty Engine changelog
 ======================
 
+0.5.4 - Real-world scale, tropical plants, console log file (December 2026)
+--------------------------------------------------------------------------
+
+Walking and slopes (issue #3)
+- New Real-World Scale switch (1:1 on the Scene view toolbar, also in Project Settings >
+  Physics): the First Person Player walks at 1.4 m/s (about 5 km/h) with real step
+  lengths, and Character Controllers follow the slope fully (slower uphill, a little
+  faster down gentle slopes, careful on steep ones). Scripts: Physics.realWorldScale in
+  Lua and C#. Game pacing stays the default.
+- New Character Controllers start with Slope Speed 0.5. Older scenes move as before.
+
+Plants and biomes (issue #3)
+- Tree generator: Fronds form (palms, tree ferns, bananas, ground rosettes) and Epiphytes
+  (bromeliads and nest ferns on trunks and branches).
+- 10 species modelled on real plants: Kapok, Mahogany, Strangler Fig, Coconut Palm, Acai
+  Palm, Tree Fern, Sword Fern, Banana, Birds Nest Fern, Bromeliad (tree inspector >
+  Start from > Species).
+- New biome presets Tropical Rainforest and Cloud Forest, a Rainforest World Builder
+  template, coconut palms on the Coast, Leaf Litter and Moss ground textures.
+
+Console (issue #30)
+- Export button saves the Console's lines to a text file; Copy All, and right-click a
+  message to copy it.
+- Every Console line is also written, uncut, to Library/Logs/Console.log in the project,
+  even lines the Console already dropped (last session's log: Console-prev.log). On by
+  default; switch in the Console's menu and in Preferences.
+
+C# scripting (issues #31, #32)
+- PhysicMaterial and Collider.sharedPhysicMaterial: tell grass from metal under the
+  player (raycast hit, collision or controller hit) for per-surface step sounds.
+- AudioSource.PlayClipAtPoint(clip, position, volume, pitch), like the Lua call: play
+  random footsteps without a prepared Audio Source. Also AudioSource.clip,
+  PlayOneShot, AudioClip (name, length) and Resources.LoadAudioClip / Load<T>.
+
 0.5.3 - Lower CPU use, full C# Animator API (December 2026)
 ----------------------------------------------------------
 

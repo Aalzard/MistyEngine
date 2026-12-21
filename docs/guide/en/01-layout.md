@@ -122,7 +122,13 @@ plays the game when you press Play.
 
 **How:**
 
-- **Clear** empties it; its ⏷ menu has **Clear on Play**.
+- **Clear** empties it; its ⏷ menu has **Clear on Play**, **Copy All**, **Export Log…**,
+  **Write Log File** and **Show Log File**.
+- **Export** saves every line the Console still holds to a text file. Right-click a message
+  to copy it, or **Copy All** for all of them.
+- Every line is also written, uncut, to `Library/Logs/Console.log` in the project, even lines
+  the Console has already dropped. The last session's file is kept as `Console-prev.log`.
+  Turn it off with **Write Log File** (here or in **Edit ▸ Preferences**).
 - **Collapse** merges identical messages into one row with a count.
 - **Error Pause** pauses Play the moment an error appears, so you can look around.
 - The ⛔ / ⚠ / ℹ buttons on the right show or hide each kind; the search box filters.

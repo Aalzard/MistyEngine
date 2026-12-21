@@ -6800,3 +6800,31 @@ CPU-bound and each view repeated the whole scene walk.
 - Still per view (needed for each camera): culling and shadow lists (~2.4 ms), draw prep (~0.9
   ms) and the renderer's per-draw asset checks (~0.65 ms, `Render.PrepareAssets`), which could be
   skipped when the same draw list was already prepared this frame.
+
+## Console log export, C# Physics Materials and Audio Clips (branch claude/project-thread-r1qzpe)
+
+From tester issues #30, #31 and #32.
+
+- **Console export (#30)**: an **Export** button (save the kept lines as text), ⏷ **Copy All** /
+  **Export Log…**, right-click a row for **Copy** / **Copy All**. **Write Log File** (⏷ menu and
+  Preferences, on by default, `console_log_file` in hub.json): every line, uncut (up to 1 MB),
+  goes to `<Project>/Library/Logs/Console.log` as it is logged, also the lines the Console drops
+  past its size; lines logged before it opened go first. Errors are written through at once,
+  the rest once a frame. The previous session's file becomes `Console-prev.log`, and so does a
+  file past 64 MB. ⏷ **Show Log File** opens its folder. Code: `console_file.rs`.
+- **C# Physics Materials (#31)**: `PhysicMaterial` (`name`, `path`, `dynamicFriction`,
+  `staticFriction`, `bounciness`, `frictionCombine`, `bounceCombine`),
+  `Collider.sharedPhysicMaterial` / `sharedMaterial` (set: every Box / Sphere / Capsule / Mesh
+  Collider of the object, applied to the running physics at once), `Resources.LoadPhysicMaterial`.
+  Works on `RaycastHit.collider`, `Collision.collider` and `ControllerColliderHit.collider`.
+- **C# Audio Clips (#32)**: static `AudioSource.PlayClipAtPoint(path or clip, position, volume,
+  pitch)` (the Lua call's semantics), `AudioSource.PlayOneShot`, `AudioSource.clip`, `AudioClip`
+  (`name`, `path`, `length`: a WAV's header, other formats decoded once and cached),
+  `Resources.LoadAudioClip` and `Resources.Load<AudioClip / PhysicMaterial>` (project paths;
+  `"Audio/x.wav"` also looks under `Assets/`).
+- Native calls `physicMaterial` and `audioExt` (`scripting/csharp_assets.rs`), appended at the
+  end of NativeApi.
+- `PhysicMaterial` and `AudioClip` are plain classes (assets named by path), not `Object`s.
+- Tests: `csharp_assets_tests.rs` (both C# APIs, raycast to a material, null sound device),
+  `console_file_tests.rs` (export, uncut lines, dropped lines, errors written through,
+  previous log, size limit, unwritable folder).

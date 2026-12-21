@@ -20,6 +20,9 @@ use parity::{animator_ik, contacts};
 #[path = "csharp_animation.rs"]
 mod anim;
 
+#[path = "csharp_assets.rs"]
+mod assets;
+
 // ---- the world, for callbacks from C# ------------------------------------------------------
 
 thread_local! {
@@ -170,6 +173,9 @@ pub(super) struct NativeApi {
     // ---- csharp_animation.rs ----
     animator_ext: extern "C" fn(u64, i32, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
     animation: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    // ---- csharp_assets.rs ----
+    physic_material: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    audio_ext: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
 }
 
 pub(super) static NATIVE_API: NativeApi = NativeApi {
@@ -239,6 +245,8 @@ pub(super) static NATIVE_API: NativeApi = NativeApi {
     physics_extra,
     animator_ext: anim::animator_ext,
     animation: anim::animation,
+    physic_material: assets::physic_material,
+    audio_ext: assets::audio_ext,
 };
 
 fn force_mode(m: i64) -> &'static str {
@@ -1400,19 +1408,26 @@ extern "C" fn shape_query(
     .unwrap_or(-1)
 }
 
-/// `set` 0 reads `Physics.gravity` into `v`, 1 sets it from `v`.
+/// `set` 0 reads `Physics.gravity` into `v`, 1 sets it from `v`; 2 reads
+/// `Physics.realWorldScale` into `v.x` (1 or 0), 3 sets it from `v.x` (non-zero = on).
 extern "C" fn gravity(set: i32, v: *mut V3) {
     if v.is_null() {
         return;
     }
-    with_world(|w| {
-        if set != 0 {
-            // SAFETY: `v` points at a Vector3 on the C# stack.
-            w.physics.set_gravity(Vec3::from_array(unsafe { *v }));
-        } else {
-            // SAFETY: as above.
-            unsafe { v.write(w.physics.gravity().to_array()) };
+    with_world(|w| match set {
+        // SAFETY (all arms): `v` points at a Vector3 on the C# stack.
+        0 => unsafe { v.write(w.physics.gravity().to_array()) },
+        1 => w.physics.set_gravity(Vec3::from_array(unsafe { *v })),
+        2 => {
+            let on = if w.physics.real_world_scale() {
+                1.0
+            } else {
+                0.0
+            };
+            unsafe { v.write([on, 0.0, 0.0]) };
         }
+        3 => w.physics.set_real_world_scale(unsafe { (*v)[0] } != 0.0),
+        _ => {}
     });
 }
 

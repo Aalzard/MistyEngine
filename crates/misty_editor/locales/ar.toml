@@ -791,6 +791,13 @@
 "Open in the Code Editor" = "فتح في محرر الشيفرة"
 "Console Lines" = "أسطر وحدة التحكم"
 "How many messages the Console keeps. Older ones are dropped; the counters still count them" = "عدد الرسائل التي تحتفظ بها وحدة التحكم. تُحذف الرسائل الأقدم، وتبقى محسوبة في العدّادات"
+"Export" = "تصدير"
+"Copy All" = "نسخ الكل"
+"Export Log…" = "تصدير السجل…"
+"Show Log File" = "إظهار ملف السجل"
+"Write Log File" = "كتابة ملف السجل"
+"Save the Console's lines to a text file" = "حفظ أسطر وحدة التحكم في ملف نصي"
+"Also write every Console line, uncut, to Library/Logs/Console.log in the project (the previous session's log is kept as Console-prev.log)" = "كتابة كل أسطر وحدة التحكم أيضًا، كاملة، في Library/Logs/Console.log داخل المشروع (ويُحفظ سجل الجلسة السابقة باسم Console-prev.log)"
 
 [dialogs]
 "Scene Has Been Modified" = "تم تعديل المشهد"

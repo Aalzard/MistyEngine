@@ -599,6 +599,61 @@ fn presets_save_and_load() {
     assert_eq!(b.name, "Old");
 }
 
+/// The tropical biomes scatter real species: each becomes its own `.tree` as a terrain tree,
+/// and generating writes the species' recipes and textures into the project once.
+#[test]
+fn tropical_biomes_scatter_real_species() {
+    use crate::trees::species::Species;
+    let rainforest = Preset::TropicalRainforest.biome();
+    let cloud = Preset::CloudForest.biome();
+    let coast = Preset::Coast.biome();
+    let species = |b: &Biome| -> Vec<Species> {
+        b.scatter
+            .iter()
+            .filter_map(|i| tree_asset(i).and_then(|p| Species::from_path(&p)))
+            .collect()
+    };
+    let rf = species(&rainforest);
+    for sp in [
+        Species::Kapok,
+        Species::Mahogany,
+        Species::StranglerFig,
+        Species::AcaiPalm,
+        Species::Banana,
+        Species::SwordFern,
+        Species::Bromeliad,
+    ] {
+        assert!(rf.contains(&sp), "rainforest has {sp:?}");
+    }
+    let cf = species(&cloud);
+    assert!(cf.contains(&Species::TreeFern) && cf.contains(&Species::BirdsNestFern));
+    assert!(species(&coast).contains(&Species::CoconutPalm));
+    // Stand-in shapes and the default tree of the new shapes.
+    let fern = ScatterItem {
+        shape: ScatterShape::Fern,
+        ..Default::default()
+    };
+    assert_eq!(tree_asset(&fern), Some(Species::SwordFern.path()));
+    for shape in ScatterShape::ALL {
+        assert!(!scatter_set::shape_parts(shape).is_empty(), "{shape:?}");
+    }
+
+    let dir = std::env::temp_dir().join("misty_world_gen_tropical");
+    let _ = std::fs::remove_dir_all(&dir);
+    write_materials(&dir, &[rainforest.clone(), cloud]).unwrap();
+    for sp in rf.iter().chain(&cf) {
+        let tree = crate::trees::TreeAsset::load(&dir.join(sp.path())).unwrap();
+        assert_eq!(tree, sp.asset(), "{sp:?}");
+        for stem in sp.textures() {
+            let file = dir.join(crate::trees::plant_textures::path(&stem));
+            assert!(file.is_file(), "{sp:?}: {stem}");
+        }
+    }
+    // A species not used stays out.
+    assert!(!dir.join(Species::CoconutPalm.path()).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Timing of a 1k² erosion (`cargo test --release -p misty_engine erosion_benchmark -- --ignored
 /// --nocapture`).
 #[test]

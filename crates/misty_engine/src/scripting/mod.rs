@@ -2359,6 +2359,11 @@ impl ScriptHost {
         self.with_world(|w| w.physics.settings().clone())
     }
 
+    /// Switch Real-World Scale while playing (the Scene view toggle).
+    pub fn set_real_world_scale(&self, on: bool) {
+        self.with_world(|w| w.physics.set_real_world_scale(on));
+    }
+
     pub fn physics_config(&self) -> (Vec3, f32) {
         self.with_world(|w| (w.physics.gravity(), w.physics.fixed_dt))
     }
@@ -2714,6 +2719,9 @@ mod parity_tests;
 #[cfg(test)]
 #[path = "csharp_animation_tests.rs"]
 mod csharp_animation_tests;
+#[cfg(test)]
+#[path = "csharp_assets_tests.rs"]
+mod csharp_assets_tests;
 #[cfg(test)]
 mod scene_async_tests;
 #[cfg(test)]
