@@ -844,13 +844,20 @@ right after the callback that called `Move`; `hit` has `gameObject`, `collider`,
 `normal`, `moveDirection`, `moveLength`, `controller`. Sample: `Scenes/PhysicsDemo.scene` with
 `Assets/Scripts/CharacterWalker.lua` and `Assets/Scripts/LaserPointer.lua`.
 
-**Slope Speed** (0–1, off by default) makes walking follow the ground's incline the way people hike, using
+**Slope Speed** (0–1; new controllers start at 0.5, controllers saved before it existed load as 0) makes walking follow the ground's incline the way people hike, using
 Tobler's hiking function: slower uphill, about 19% faster down gentle 3° slopes, and slower, careful steps on
 steep descents. At 1 a 15° climb walks at about 40% of the flat speed and the same slope downhill at about
 55%; values in between blend towards the flat speed. It scales only the horizontal part of `Move` /
 `SimpleMove` while grounded, so jumping, falling and gravity are untouched, and scripts don't need to change.
 `groundNormal` is the normal of the ground under the capsule after the last move (up while airborne), handy
 for slope-aware animation or sliding.
+
+**Real-World Scale** (the **1:1** toggle on the Scene view toolbar, also Project Settings ▸ Physics) switches
+the project from game pacing to human pacing, instantly and also in Play mode. Character Controllers with a
+Slope Speed above 0 then follow the incline fully (as at 1), the First Person Player walks at 1.4 m/s
+(~5 km/h, `realWalkSpeed`), jogs at 3.3 m/s (`realRunSpeed`) and takes real 0.75 m steps, and the Hill Run
+runners walk at 1.4 m/s. Your own scripts read it as `Physics.realWorldScale` (Lua) or
+`Physics.realWorldScale` (C#), and can set it too. It is saved in Project Settings, so builds keep it.
 
 ### First Person Player
 
@@ -875,7 +882,8 @@ actions instead (the mouse Look binding scaled by 0.1 like Mouse X / Mouse Y; th
 
 **FirstPersonController** owns the pose: mouse look turns the Player (yaw) and pitches the Camera; nothing else
 rotates them. Locomotion is a small state machine (Idle, Walk, Run, Jump, Fall, Land, Crouch) whose planar
-velocity is SmoothDamp'd towards the wanted speed (`walkSpeed` 4 m/s, `runSpeed` 7, `crouchSpeed` 2;
+velocity is SmoothDamp'd towards the wanted speed (`walkSpeed` 4 m/s, `runSpeed` 7, `crouchSpeed` 2, or
+under Real-World Scale `realWalkSpeed` 1.4, `realRunSpeed` 3.3, `realCrouchSpeed` 0.7;
 `accelerationTime` / `decelerationTime`, `airControl` scales it in the air), with `coyoteTime` (a jump still
 works 0.12 s after a ledge), `jumpBuffer` (a press 0.15 s before landing jumps on landing), `jumpHeight`,
 `gravity` and `terminalVelocity`, a sprint FOV kick (`sprintFov`, `fovSmoothTime`), crouching that shrinks the

@@ -1150,6 +1150,14 @@ namespace Misty
             set => Internal.Native.api.gravity(1, &value);
         }
 
+        /// <summary>Real-World Scale (the Scene view toolbar toggle): human pacing, ~1.4 m/s
+        /// walks; Character Controllers with a Slope Speed follow the incline fully.</summary>
+        public static bool realWorldScale
+        {
+            get { Vector3 v = default; Internal.Native.api.gravity(2, &v); return v.x != 0f; }
+            set { Vector3 v = new Vector3(value ? 1f : 0f, 0f, 0f); Internal.Native.api.gravity(3, &v); }
+        }
+
         static bool Cast(Vector3 origin, Vector3 direction, float radius, out RaycastHit hit, float maxDistance, int layerMask)
         {
             Internal.HitData data;

@@ -33,6 +33,7 @@ use hecs::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::terrain::TerrainData;
+use crate::trees::species::Species;
 use scatter::ScatterBatch;
 
 pub use base::{BaseSettings, Generator};
@@ -95,6 +96,8 @@ pub fn tree_asset(item: &ScatterItem) -> Option<String> {
     match item.shape {
         ScatterShape::BroadleafTree => Some(BROADLEAF_TREE.into()),
         ScatterShape::PineTree => Some(NARROW_TREE.into()),
+        ScatterShape::Palm => Some(Species::CoconutPalm.path()),
+        ScatterShape::Fern => Some(Species::SwordFern.path()),
         _ => None,
     }
 }
@@ -450,6 +453,12 @@ pub fn write_materials(root: &Path, biomes: &[Biome]) -> Result<(), String> {
         let path = root.join(rel);
         if wants_trees.iter().any(|t| t == rel) && !path.exists() {
             asset().save(&path)?;
+        }
+    }
+    // Plant species (tropical biomes), with their generated textures.
+    for species in Species::ALL {
+        if wants_trees.iter().any(|t| *t == species.path()) {
+            species.ensure(root)?;
         }
     }
     for (rel, m) in list {

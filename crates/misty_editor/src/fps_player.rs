@@ -649,6 +649,35 @@ mod tests {
         ));
     }
 
+    /// Real-World Scale (Scene view 1:1 toggle): an average human walk and a jog, with real
+    /// step lengths, and the head bob hears the human speeds.
+    #[test]
+    fn lua_real_world_scale_walks_at_human_pace() {
+        lua(&format!(
+            r#"{LUA_PRELUDE}
+            assert(not Physics.realWorldScale, "off outside a running game")
+            local real = Physics
+            Physics = setmetatable({{ realWorldScale = true }}, {{ __index = real }})
+            local l = fresh()
+            walk(l, 90, FWD, false, true)
+            assert(math.abs(l.speed - 1.4) < 0.05, "walks at 1.4 m/s: " .. l.speed)
+            assert(l.state == "Walk", l.state)
+            -- About 1.9 steps a second (two steps per 2π of phase).
+            local steps = l.phaseRate / math.pi
+            assert(steps > 1.6 and steps < 2.2, "cadence " .. steps)
+            walk(l, 90, FWD, true, true)
+            assert(math.abs(l.speed - 3.3) < 0.05, "jogs at 3.3 m/s: " .. l.speed)
+            assert(l.state == "Run", l.state)
+            l:publish(0, 1, 0, 0)
+            assert(l.signal.walkSpeed == 1.4 and l.signal.runSpeed == 3.3)
+            Physics = real
+            local g = fresh()
+            walk(g, 90, FWD, false, true)
+            assert(math.abs(g.speed - 4) < 0.05, "game pacing again: " .. g.speed)
+            "#
+        ));
+    }
+
     #[test]
     fn lua_coyote_time_and_jump_buffer() {
         lua(&format!(

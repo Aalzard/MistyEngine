@@ -119,6 +119,31 @@ pub fn generate(stem: &str, size: u32) -> Option<RgbaImage> {
                 0.75 + 0.3 * n + 0.14 * grain(x, y, 17),
             )
         }),
+        "LeafLitter" => img(&|x, y| {
+            // Brown and rust leaves over dark soil, a few still green.
+            let n = fbm(x, y, size, 4, 5, 251);
+            let leaves = fbm(x, y, size, 16, 3, 253);
+            let tint = fbm(x, y, size, 8, 2, 257);
+            let soil = (fbm(x, y, size, 8, 3, 259) - 0.62).max(0.0) * 2.5;
+            let base = if tint > 0.66 {
+                [92.0, 96.0, 44.0]
+            } else {
+                [112.0 + 40.0 * tint, 72.0 + 14.0 * tint, 40.0]
+            };
+            shade(
+                base,
+                0.55 + 0.35 * n + 0.35 * leaves - 0.4 * soil + 0.12 * grain(x, y, 19),
+            )
+        }),
+        "Moss" => img(&|x, y| {
+            let n = fbm(x, y, size, 4, 5, 271);
+            let tufts = fbm(x, y, size, 16, 2, 273);
+            let dry = fbm(x, y, size, 2, 2, 277);
+            shade(
+                [58.0 + 30.0 * dry, 96.0 + 10.0 * dry, 34.0],
+                0.62 + 0.35 * n + 0.25 * tufts + 0.1 * grain(x, y, 23),
+            )
+        }),
         _ => return None,
     })
 }

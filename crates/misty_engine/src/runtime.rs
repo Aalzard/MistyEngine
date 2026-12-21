@@ -735,6 +735,11 @@ impl Runtime {
         self.host.physics_settings()
     }
 
+    /// Switch Real-World Scale on the running game (Scene view toolbar toggle).
+    pub fn set_real_world_scale(&mut self, on: bool) {
+        self.host.set_real_world_scale(on);
+    }
+
     /// Bytes the scripts' Lua state holds (Memory Profiler).
     pub fn lua_memory(&self) -> usize {
         self.host.lua_memory()

@@ -8,6 +8,8 @@ public class HillRunner : MonoBehaviour
 {
     [Header("Movement")]
     public float walkSpeed = 4f;
+    [Tooltip("Walk speed under Real-World Scale (Scene view toolbar): an average human walk")]
+    public float realWalkSpeed = 1.4f;
     public float jumpHeight = 1.2f;
     public float gravity = -20f;
     public float turnSpeed = 720f;
@@ -53,7 +55,8 @@ public class HillRunner : MonoBehaviour
         if (controller.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f;
         if (jump && canMove && controller.isGrounded) verticalSpeed = Mathf.Sqrt(2f * jumpHeight * -gravity);
         verticalSpeed += gravity * dt;
-        controller.Move((direction * walkSpeed + Vector3.up * verticalSpeed) * dt);
+        float speed = Physics.realWorldScale ? realWalkSpeed : walkSpeed;
+        controller.Move((direction * speed + Vector3.up * verticalSpeed) * dt);
 
         if (direction.sqrMagnitude > 0.01f)
             body.rotation = Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(direction), turnSpeed * dt);

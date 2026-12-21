@@ -30,7 +30,7 @@ replaces it with the full one, and **Revert** puts the terrain back.
 
 ### Templates
 
-Desert, Forest, Mountains, Plains, Islands, Canyon, Tundra and Volcanic. Each sets the landform,
+Desert, Forest, Mountains, Plains, Islands, Canyon, Tundra, Volcanic and Rainforest. Each sets the landform,
 erosion, stamps and biomes for that kind of world (your terrain's size and resolution stay). If you
 have changed the setup, the World Builder asks before replacing it; **Ctrl+Z** brings it back.
 
@@ -82,6 +82,32 @@ Stamps are applied in Scene Tree order, so drag them in the Scene Tree to change
     shape, and set its density, minimum spacing, scale range, maximum slope, height band and whether it
     tilts with the ground.
   - a **Colour Tone** that tints its scatter.
+
+### Tropical biomes and real plant species
+
+**Tropical Rainforest** and **Cloud Forest** (and the coconut palms of **Coast**) scatter plants modelled on
+real species. With **Scatter Storage ▸ Terrain Trees** each becomes a generated `.tree` in
+`Assets/WorldBuilder/Trees/` (textures in `Assets/WorldBuilder/Textures/Plants/`, written the first time a
+biome uses them); with the other storage modes they are simple stand-in shapes.
+
+| Species | Scientific name | Role |
+|---|---|---|
+| Kapok | *Ceiba pentandra* | Emergent giant (~42 m), umbrella crown, buttresses, epiphytes |
+| Mahogany | *Swietenia macrophylla* | Canopy tree with a dense rounded crown |
+| Strangler Fig | *Ficus* spp. | Wide crown loaded with bromeliads and nest ferns |
+| Coconut Palm | *Cocos nucifera* | Leaning, curved stem, arching feather fronds (coasts) |
+| Acai Palm | *Euterpe oleracea* | Slim palm of the wet lowlands along rivers |
+| Tree Fern | *Cyathea arborea* | Fern on a 4 m stem; cloud forests and gaps |
+| Sword Fern | *Nephrolepis biserrata* | Ground fern carpeting the forest floor |
+| Banana | *Musa acuminata* | Giant herb with huge wind-torn leaves, in clearings |
+| Birds Nest Fern | *Asplenium nidus* | Epiphytic fern, a nest of bright strap fronds |
+| Bromeliad | *Guzmania lingulata* | Rosette with a scarlet bract, on branches and the floor |
+
+The same species are in the tree inspector under **Start from ▸ Species**. Two tree settings make them
+possible: **Form ▸ Fronds** (a plain stem topped by long arching leaves: palms, tree ferns, bananas, and with
+Crown Base 0 a ground rosette) and **Epiphytes** (bromeliads and nest ferns perched on the trunk and limbs).
+The shapes are stylised to what the generator builds, so for close-up hero plants a scanned or modelled
+asset (Model slot) still looks better.
 
 ## 5. Generate
 
