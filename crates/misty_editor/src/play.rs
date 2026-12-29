@@ -14,10 +14,10 @@ use crate::undo::UndoStack;
 
 /// Edit-mode state saved when Play starts.
 pub struct PlaySession {
-    scene: Scene,
+    pub(crate) scene: Scene,
     selection: Selection,
     undo: UndoStack,
-    dirty: bool,
+    pub(crate) dirty: bool,
     /// Terrain data from before its first edit in Play mode (Inspector buttons, settings):
     /// put back on Stop, like the scene.
     terrains: Vec<crate::terrain_tools::TerrainSnapshot>,

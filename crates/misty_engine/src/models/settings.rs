@@ -32,6 +32,41 @@ impl AxisConversion {
     }
 }
 
+/// Which way the front of the model points in the file (once it stands Y up): the model turns
+/// about Y so that its front ends on +Z, the engine's forward.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForwardAxis {
+    /// Already right: the model stays as it is.
+    #[default]
+    ZPlus,
+    ZMinus,
+    XPlus,
+    XMinus,
+}
+
+impl ForwardAxis {
+    pub const ALL: [Self; 4] = [Self::ZPlus, Self::ZMinus, Self::XPlus, Self::XMinus];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ZPlus => "+Z (no turn)",
+            Self::ZMinus => "-Z",
+            Self::XPlus => "+X",
+            Self::XMinus => "-X",
+        }
+    }
+
+    /// Degrees about Y that bring this axis onto +Z.
+    pub fn degrees(self) -> f32 {
+        match self {
+            Self::ZPlus => 0.0,
+            Self::ZMinus => 180.0,
+            Self::XPlus => -90.0,
+            Self::XMinus => 90.0,
+        }
+    }
+}
+
 /// Where vertex normals (or tangents) come from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VectorSource {
@@ -171,6 +206,9 @@ pub struct ModelImporter {
     pub convert_units: bool,
     #[serde(skip_serializing_if = "is_default")]
     pub axis_conversion: AxisConversion,
+    /// Which way the model's front points in the file; it is turned onto +Z.
+    #[serde(skip_serializing_if = "is_default")]
+    pub forward_axis: ForwardAxis,
     #[serde(skip_serializing_if = "is_default")]
     pub normals: VectorSource,
     /// Normals: Calculate joins faces meeting at less than this angle (degrees).
@@ -210,6 +248,7 @@ impl Default for ModelImporter {
             scale_factor: 1.0,
             convert_units: true,
             axis_conversion: AxisConversion::Automatic,
+            forward_axis: ForwardAxis::ZPlus,
             normals: VectorSource::Import,
             smoothing_angle: 60.0,
             tangents: VectorSource::Calculate,

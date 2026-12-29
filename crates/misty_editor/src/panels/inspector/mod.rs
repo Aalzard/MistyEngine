@@ -115,12 +115,13 @@ fn show_inner(ui: &mut Ui, state: &mut EditorState) {
     let Some(&e) = targets.first() else {
         // Nothing in the scene selected: show the selected asset, if any.
         if let Some(rel) = state.inspector_asset.clone() {
-            if !rel.ends_with(".mat") {
+            if scrolls_itself(&rel) {
                 card::begin_body(ui);
                 asset_inspector(ui, state, &rel);
                 return;
             }
-            // A Standard material with its feature sections is taller than the panel: scroll.
+            // A Standard material with its feature sections, or a sprite's import settings,
+            // are taller than the panel: scroll.
             let mut area = egui::ScrollArea::vertical().auto_shrink(false);
             if let Some(px) = crate::capture::inspector_scroll() {
                 area = area.vertical_scroll_offset(px);
@@ -724,6 +725,16 @@ fn material_previews(ui: &mut Ui, state: &mut EditorState, e: Entity) {
 /// Assets ▸ Create ▸ Physics Material.
 pub fn create_physics_material(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
     physics_material_editor::create(dir)
+}
+
+/// Assets whose Inspector has its own scrolling part (with a preview, a list or buttons that
+/// stay in view around it).
+fn scrolls_itself(rel: &str) -> bool {
+    misty_engine::models::is_model(rel)
+        || misty_engine::preset::is_preset(rel)
+        || misty_engine::animation::is_controller(rel)
+        || misty_engine::audio::is_mixer(rel)
+        || misty_engine::timeline::is_timeline(rel)
 }
 
 /// Inspector for a Project asset: material editor, or a read-only prefab summary.
