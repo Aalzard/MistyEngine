@@ -1,12 +1,14 @@
 //! Import settings applied to a freshly read model ([`super::ModelImporter`]), in order: axis
-//! conversion, Scale Factor, normals and tangents, animation clip splitting, Generate LODs,
+//! conversion, Forward Axis, Scale Factor, normals and tangents, animation clip splitting, Generate LODs,
 //! lightmap UVs, Virtual Geometry.
 
 use std::collections::HashMap;
 
 use glam::{Quat, Vec3};
 
-use super::settings::{AxisConversion, ClipSettings, LodSetting, ModelImporter, VectorSource};
+use super::settings::{
+    AxisConversion, ClipSettings, ForwardAxis, LodSetting, ModelImporter, VectorSource,
+};
 use super::{Model, ModelAnimation, ModelMesh, gltf_anim, virtual_build};
 use crate::animation::{AnimationClip, Curve, Keyframe, Keys, Property, TangentMode};
 use crate::render::mesh::MeshData;
@@ -18,6 +20,7 @@ pub fn apply(mut model: Model, settings: &ModelImporter, rel: &str) -> Model {
     if settings.axis_conversion == AxisConversion::ZUp {
         z_up_to_y_up(&mut model);
     }
+    turn_forward(&mut model, settings.forward_axis);
     if settings.scale_factor != 1.0 {
         scale(&mut model, settings.scale_factor);
     }
@@ -51,7 +54,75 @@ pub fn apply(mut model: Model, settings: &ModelImporter, rel: &str) -> Model {
 
 /// Turn a Z-up model Y-up: its root nodes (and their animation) rotate -90° about X.
 pub fn z_up_to_y_up(model: &mut Model) {
-    let r = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    turn_roots(model, Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+}
+
+/// Turn the model about Y so its front (`axis` in the file) points along +Z.
+///
+/// A model of one node becomes one object, whose own rotation says which way it faces: there
+/// the turn goes into the mesh, or the object's forward would turn away with the mesh. Models
+/// with more nodes get a root object above them that keeps facing +Z: their top nodes turn.
+fn turn_forward(model: &mut Model, axis: ForwardAxis) {
+    if axis == ForwardAxis::ZPlus {
+        return;
+    }
+    let r = Quat::from_rotation_y(axis.degrees().to_radians());
+    if model.nodes.len() == 1 && model.skins.is_empty() {
+        turn_single_node(
+            model,
+            r,
+            matches!(axis, ForwardAxis::XPlus | ForwardAxis::XMinus),
+        );
+    } else {
+        turn_roots(model, r);
+    }
+}
+
+/// Turn the axes of a one-node model by `r` (about Y): its meshes, and its transform and
+/// animation seen from the turned axes. `quarter`: X and Z change places.
+fn turn_single_node(model: &mut Model, r: Quat, quarter: bool) {
+    let turn = |v: [f32; 3]| (r * Vec3::from(v)).to_array();
+    for m in &mut model.meshes {
+        for v in &mut m.data.vertices {
+            v.position = turn(v.position);
+            v.normal = turn(v.normal);
+            let [x, y, z, w] = v.tangent;
+            let [x, y, z] = turn([x, y, z]);
+            v.tangent = [x, y, z, w];
+        }
+        for s in &mut m.blend_shapes {
+            for p in s.positions.iter_mut().chain(&mut s.normals) {
+                *p = turn(*p);
+            }
+        }
+        m.refresh();
+    }
+    let path = model.node_path(0);
+    let n = &mut model.nodes[0];
+    let (pos, rot) = (n.position, n.rotation);
+    n.position = r * pos;
+    n.rotation = (r * rot * r.inverse()).normalize();
+    if quarter {
+        n.scale = Vec3::new(n.scale.z, n.scale.y, n.scale.x);
+    }
+    for a in &mut model.animations {
+        transform_curves(&mut a.clip, &path, pos, rot, |p, q| {
+            (r * p, r * q * r.inverse())
+        });
+        if quarter {
+            for c in &mut a.clip.curves {
+                if c.path == path
+                    && let Property::Scale(i @ (0 | 2)) = &mut c.property
+                {
+                    *i = 2 - *i;
+                }
+            }
+        }
+    }
+}
+
+/// Rotate the root nodes of a model (and their animation) by `r`.
+fn turn_roots(model: &mut Model, r: Quat) {
     for i in 0..model.nodes.len() {
         if model.nodes[i].parent.is_some() {
             continue;

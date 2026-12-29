@@ -503,6 +503,12 @@ impl AssetDatabase {
         p
     }
 
+    /// Read the prefab at `rel` again next time (a model whose import settings changed: they
+    /// are in its `.meta`, so its own file's stamp stays the same).
+    pub fn forget_prefab(&mut self, rel: &str) {
+        self.prefabs.remove(rel);
+    }
+
     fn read_prefab(&mut self, rel: &str, abs: &Path) -> Result<Prefab, String> {
         if models::is_model(rel) {
             return crate::model_import::model_prefab(self, rel);

@@ -2693,7 +2693,7 @@ An earlier run while the machine was busy gave the same ordering (48 → 42 → 
 - FBX import through ufbx (binary and ASCII): meshes per material part, hierarchy, skins and skeleton, blend
   shapes, baked animation stacks, PBR-mapped materials with resolved or embedded textures. FBX models are
   read-only prefabs with Skinned Mesh Renderers and an Animation, like `.glb` ones.
-- Model import settings in the Inspector (Revert / Apply): Scale Factor, Convert Units, Axis Conversion,
+- Model import settings in the Inspector (Revert / Apply): Scale Factor, Convert Units, Axis Conversion, Forward Axis,
   Normals (Import / Calculate with Smoothing Angle / None), Tangents, Read/Write, Generate Lightmap UVs,
   Virtual Geometry, Generate LODs (vgeo simplifier, LOD Group on instances), Extract Materials… to a folder,
   clip splitting by frame range with a clip preview.
@@ -6828,3 +6828,21 @@ From tester issues #30, #31 and #32.
 - Tests: `csharp_assets_tests.rs` (both C# APIs, raycast to a material, null sound device),
   `console_file_tests.rs` (export, uncut lines, dropped lines, errors written through,
   previous log, size limit, unwritable folder).
+
+## Model import: Apply in view, Forward Axis (branch claude/project-thread-0q94hq)
+
+From a tester: no Apply button after changing the axis of a model with a mesh and animation,
+and no way to fix a model that faces the wrong way.
+
+- The Inspector of an asset (other than a material) did not scroll, so what did not fit in the
+  panel could not be reached; the clip preview pushed a model's Revert / Apply out of it. Model
+  settings now scroll with the buttons fixed below ("Not applied yet" while something waits);
+  the other assets without a scrolling part of their own (`scrolls_itself`) scroll whole.
+- **Forward Axis** (+Z, -Z, +X, -X): which way the model's front points in the file; the import
+  turns it onto +Z. Models of several nodes turn their top nodes, a model of one node turns its
+  mesh, so the placed object's forward is always the model's front (`process::turn_forward`).
+- **Apply reaches placed copies**: `model_import::follow_settings` brings the copies in the open
+  scenes up to date (overrides, position and rotation kept; one undo step). The model's cached
+  prefab was only read again when the model file changed, not its `.meta`.
+- Apply writes the extracted clips again when the axes, Forward Axis or Convert Units changed,
+  not only for Scale Factor and the clip list: the old clips posed the model the old way.

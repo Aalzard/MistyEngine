@@ -1,14 +1,17 @@
 //! Model import settings in the Inspector (selected `.fbx` / `.glb` / `.gltf` / `.obj`), laid
-//! out like Unity's Model Importer: Scene (Scale Factor, Convert Units, Axis Conversion),
+//! out like Unity's Model Importer: Scene (Scale Factor, Convert Units, Axis Conversion, Forward Axis),
 //! Meshes (Read/Write, Generate Lightmap UVs, Virtual Geometry, Generate LODs), Geometry
 //! (Normals, Smoothing Angle, Tangents), Materials (Location, Extract Materials…) and
 //! Animation (the file's takes, clips cut by frame range, with a preview). Revert / Apply.
+//!
+//! The settings scroll; Revert / Apply stay in view below them.
 //!
 //! Unapplied edits live in egui's memory (per model) until Apply writes the `.meta` file.
 
 use egui::{Color32, Stroke, Ui, pos2, vec2};
 use misty_engine::models::{
-    self, AxisConversion, ClipSettings, LodSetting, ModelImporter, SAMPLE_RATE, VectorSource,
+    self, AxisConversion, ClipSettings, ForwardAxis, LodSetting, ModelImporter, SAMPLE_RATE,
+    VectorSource,
 };
 
 use super::card::{PropertyGrid, sub_header};
@@ -69,17 +72,30 @@ pub fn model_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
         });
     let model = models::model(rel);
 
-    scene_section(ui, &mut p.settings, models::is_fbx(rel));
-    meshes_section(ui, &mut p.settings);
-    geometry_section(ui, &mut p.settings);
-    materials_section(ui, state, rel, &mut p.settings, &on_disk);
-    if let Ok(m) = &model
-        && !m.takes.is_empty()
-    {
-        animation_section(ui, &mut p, m);
+    // The clip preview makes the settings taller than most panels: they scroll, and the
+    // buttons below them are always in view.
+    let buttons = ui.spacing().interact_size.y + ui.spacing().item_spacing.y * 3.0 + 6.0;
+    let mut area = egui::ScrollArea::vertical()
+        .id_salt("model_import_scroll")
+        .auto_shrink([false, true])
+        .max_height((ui.available_height() - buttons).max(40.0));
+    if let Some(px) = crate::capture::inspector_scroll() {
+        area = area.vertical_scroll_offset(px);
     }
+    area.show(ui, |ui| {
+        scene_section(ui, &mut p.settings, models::is_fbx(rel));
+        meshes_section(ui, &mut p.settings);
+        geometry_section(ui, &mut p.settings);
+        materials_section(ui, state, rel, &mut p.settings, &on_disk);
+        if let Ok(m) = &model
+            && !m.takes.is_empty()
+        {
+            animation_section(ui, &mut p, m);
+        }
+        summary(ui, rel);
+    });
 
-    ui.add_space(6.0);
+    ui.separator();
     let dirty = p.settings != on_disk;
     ui.horizontal(|ui| {
         if ui.add_enabled(dirty, egui::Button::new("Revert")).clicked() {
@@ -88,16 +104,20 @@ pub fn model_asset(ui: &mut Ui, state: &mut EditorState, rel: &str) {
         if ui.add_enabled(dirty, egui::Button::new("Apply")).clicked() {
             apply(state, rel, &p.settings, &on_disk);
         }
+        if dirty {
+            ui.weak("Not applied yet");
+        }
     });
     ui.ctx().data_mut(|d| d.insert_temp(id, p));
-    summary(ui, rel);
 }
 
-/// Write the settings, re-import the model, and re-extract what the settings changed.
+/// Write the settings, re-import the model, re-extract what the settings changed, and bring the
+/// copies of the model already placed in the open scenes up to date.
 pub fn apply(state: &mut EditorState, rel: &str, settings: &ModelImporter, before: &ModelImporter) {
     let abs = state.assets.absolute(rel);
     let mut s = settings.clone();
     s.sanitize();
+    let old = state.assets.prefab(rel).ok();
     if let Err(e) = s.save(&abs) {
         state
             .console
@@ -113,8 +133,14 @@ pub fn apply(state: &mut EditorState, rel: &str, settings: &ModelImporter, befor
     let Ok(model) = models::model(rel) else {
         return;
     };
-    // New clips replace the extracted ones (the clips are made from the file again).
-    if s.clips != before.clips || s.scale_factor != before.scale_factor {
+    // New clips replace the extracted ones (the clips are made from the file again): also when
+    // the model turned or changed size, or the old clips would pose it the old way.
+    if s.clips != before.clips
+        || s.scale_factor != before.scale_factor
+        || s.convert_units != before.convert_units
+        || s.axis_conversion != before.axis_conversion
+        || s.forward_axis != before.forward_axis
+    {
         match models::refresh_animations(rel, &model) {
             Ok(written) => {
                 for w in written {
@@ -130,6 +156,20 @@ pub fn apply(state: &mut EditorState, rel: &str, settings: &ModelImporter, befor
         extract(state, rel, &model);
     }
     state.assets.refresh();
+    state.assets.forget_prefab(rel);
+    if let Some(old) = old
+        && let Ok(new) = state.assets.prefab(rel)
+    {
+        crate::live_reload::assets::note_prefab(state, rel);
+        if *old != *new {
+            let n = crate::model_import::follow_settings(state, rel, &old, &new);
+            if n > 0 {
+                state
+                    .console
+                    .info(format!("Updated the copies of {name} in the scene ({n})."));
+            }
+        }
+    }
 }
 
 fn extract(state: &mut EditorState, rel: &str, model: &models::Model) {
@@ -178,6 +218,18 @@ fn scene_section(ui: &mut Ui, s: &mut ModelImporter, fbx: bool) {
             &mut s.axis_conversion,
             &AxisConversion::ALL,
             AxisConversion::label,
+        );
+        ui.end_row();
+        ui.label("Forward Axis").on_hover_text(
+            "Which way the front of the model points now. The model turns so that its front \
+            points along +Z, the engine's forward. A character that walks backwards: -Z.",
+        );
+        combo(
+            ui,
+            "model_forward",
+            &mut s.forward_axis,
+            &ForwardAxis::ALL,
+            ForwardAxis::label,
         );
         ui.end_row();
     });
@@ -616,5 +668,134 @@ fn summary(ui: &mut Ui, rel: &str) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(250));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use glam::{Quat, Vec3};
+    use misty_engine::scene::Transform;
+
+    use super::*;
+    use crate::project::ProjectBrowser;
+
+    /// A project of its own holding a copy of a sample model; the model's path.
+    fn project(tag: &str, file: &str) -> (EditorState, String) {
+        let root = std::env::temp_dir().join(format!("misty_model_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("Assets/Models");
+        std::fs::create_dir_all(&dir).unwrap();
+        let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../SampleProject/Assets/Models")
+            .join(file);
+        std::fs::copy(from, dir.join(file)).unwrap();
+        // Absolute path: independent of the process-wide project root other tests set.
+        let rel = dir.join(file).to_string_lossy().replace('\\', "/");
+        (EditorState::new(ProjectBrowser::open(root)), rel)
+    }
+
+    /// The Inspector of a model with a mesh and an animation is taller than the panel: Apply
+    /// was below its bottom edge, and nothing scrolled.
+    #[test]
+    fn apply_is_in_view_for_a_model_with_animation() {
+        let (mut s, rel) = project("apply_view", "Tentacle.fbx");
+        s.selection.clear();
+        s.inspector_asset = Some(rel.clone());
+        let size = egui::vec2(340.0, 420.0);
+        let mut h = Harness::builder()
+            .with_size(size)
+            .build_ui_state(|ui, s: &mut EditorState| super::super::show(ui, s), s);
+        h.run_steps(4);
+        let apply = h.get_by_label("Apply").rect();
+        assert!(
+            apply.min.y > 0.0 && apply.max.y <= size.y,
+            "Apply at {apply:?} in a panel of {size:?}"
+        );
+        // The settings really are taller than the panel (the buttons used to come after them).
+        let end = h
+            .get_by_label_contains("Preview of the applied")
+            .rect()
+            .max
+            .y;
+        println!("settings end at {end}");
+        assert!(end > size.y, "{end}");
+        assert!(h.query_by_label("Not applied yet").is_none());
+        // Change a setting the way the drop-down does, then press the button.
+        let id = pending_id(&rel);
+        let mut p = h.ctx.data(|d| d.get_temp::<Pending>(id)).unwrap();
+        p.settings.forward_axis = ForwardAxis::ZMinus;
+        h.ctx.data_mut(|d| d.insert_temp(id, p));
+        h.run_steps(2);
+        assert!(h.query_by_label("Not applied yet").is_some());
+        h.get_by_label("Apply").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Not applied yet").is_none());
+        let saved = ModelImporter::load(&h.state().assets.absolute(&rel));
+        assert_eq!(saved.forward_axis, ForwardAxis::ZMinus);
+    }
+
+    /// Apply turns the copies already in the scene and the extracted clips, and leaves where
+    /// the copies stand and what was changed on them alone.
+    #[test]
+    fn apply_turns_placed_copies_and_their_clips() {
+        let (mut s, rel) = project("apply_placed", "Tentacle.fbx");
+        let root = crate::model_import::instantiate(&mut s, &rel, None).unwrap();
+        let mut stand = Transform::from_position(Vec3::new(4.0, 0.0, -2.0));
+        stand.set_euler(Vec3::new(0.0, 30.0, 0.0));
+        s.scene.set_transform(root, stand);
+        let bone = s.scene.find_by_name("Bone3").unwrap();
+        let at = |s: &EditorState| {
+            stand.rotation.inverse() * (s.scene.world_position(bone) - stand.position)
+        };
+        let before = at(&s);
+        assert!(before.length() > 0.5);
+        let model = models::model(&rel).unwrap();
+        let clip = models::animation_asset_path(&rel, &model, 0).unwrap();
+        let read = |s: &EditorState| std::fs::read_to_string(s.assets.absolute(&clip)).unwrap();
+        let old_clip = read(&s);
+
+        let on_disk = ModelImporter::default();
+        let turned = ModelImporter {
+            axis_conversion: AxisConversion::ZUp,
+            forward_axis: ForwardAxis::XPlus,
+            ..Default::default()
+        };
+        apply(&mut s, &rel, &turned, &on_disk);
+        let r = Quat::from_rotation_y(ForwardAxis::XPlus.degrees().to_radians());
+        assert!((at(&s) - r * before).length() < 5e-3, "{} {before}", at(&s));
+        let t = s.scene.transform(root);
+        assert!((t.position - stand.position).length() < 1e-4);
+        assert!(t.rotation.angle_between(stand.rotation) < 1e-3);
+        assert_ne!(read(&s), old_clip, "the clip poses the model the new way");
+        // A fresh copy and the placed one agree: nothing shows as an override.
+        let items = crate::prefabs::overrides_of(&mut s, root).unwrap();
+        assert!(items.is_empty(), "{items:?}");
+        s.undo_step().expect("one undo step");
+        assert!((at(&s) - before).length() < 5e-3);
+    }
+
+    /// A model of one object holds the Z Up turn on that object, whose rotation is the
+    /// copy's own: it turns too, on top of how the copy was rotated.
+    #[test]
+    fn apply_turns_a_placed_single_object() {
+        let (mut s, rel) = project("apply_single", "Ramp.obj");
+        let root = crate::model_import::instantiate(&mut s, &rel, None).unwrap();
+        let mut t = s.scene.transform(root);
+        t.set_euler(Vec3::new(0.0, 90.0, 0.0));
+        s.scene.set_transform(root, t);
+        let z_up = ModelImporter {
+            axis_conversion: AxisConversion::ZUp,
+            ..Default::default()
+        };
+        apply(&mut s, &rel, &z_up, &ModelImporter::default());
+        let now = s.scene.transform(root).rotation;
+        let want = t.rotation * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        assert!(now.angle_between(want) < 1e-3, "{now} {want}");
+        // Back to Automatic turns it back.
+        apply(&mut s, &rel, &ModelImporter::default(), &z_up);
+        let back = s.scene.transform(root).rotation;
+        assert!(back.angle_between(t.rotation) < 1e-3);
     }
 }

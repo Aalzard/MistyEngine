@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use glam::{Mat4, Quat, Vec3};
 
 use super::fbx_sample::{crate_fbx, normal_png, tentacle_fbx};
-use super::settings::{AxisConversion, ClipSettings, ModelImporter, VectorSource};
+use super::settings::{AxisConversion, ClipSettings, ForwardAxis, ModelImporter, VectorSource};
 use super::*;
 use crate::animation::Property;
 use crate::scene::Transform;
@@ -529,6 +529,136 @@ fn convert_units_axis_conversion_and_scale_factor() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Forward Axis turns a rigged model whole: the mesh, the bones and the animation.
+#[test]
+fn forward_axis_turns_a_rigged_model() {
+    let dir = temp_dir("forward");
+    let path = write(&dir, "Tentacle.fbx", &tentacle_fbx());
+    let import =
+        |s: &ModelImporter| process::apply(load_with(&path, s).unwrap(), s, "Tentacle.fbx");
+    let auto = import(&ModelImporter::default());
+    let tip = |m: &Model, t: f32| {
+        world(m, node(m, "Bone3"), Some((&m.animations[0].clip, t))).transform_point3(Vec3::ZERO)
+    };
+    for axis in ForwardAxis::ALL {
+        let turned = import(&ModelImporter {
+            forward_axis: axis,
+            ..Default::default()
+        });
+        let r = Quat::from_rotation_y(axis.degrees().to_radians());
+        for t in [0.0, 0.3, 0.6] {
+            assert!(
+                close(tip(&turned, t), r * tip(&auto, t), 2e-3),
+                "{axis:?} t={t}"
+            );
+        }
+        let (a, b) = (node(&auto, "TentacleMesh"), node(&turned, "TentacleMesh"));
+        for v in [0, 100, 300] {
+            assert!(
+                close(
+                    skinned(&turned, b, 0, v, None),
+                    r * skinned(&auto, a, 0, v, None),
+                    2e-3
+                ),
+                "{axis:?} vertex {v}"
+            );
+        }
+    }
+    // The chosen axis ends on +Z.
+    for (axis, v) in [
+        (ForwardAxis::ZPlus, Vec3::Z),
+        (ForwardAxis::ZMinus, Vec3::NEG_Z),
+        (ForwardAxis::XPlus, Vec3::X),
+        (ForwardAxis::XMinus, Vec3::NEG_X),
+    ] {
+        let r = Quat::from_rotation_y(axis.degrees().to_radians());
+        assert!(close(r * v, Vec3::Z, 1e-6), "{axis:?}");
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// A model of one node becomes one object: Forward Axis turns its mesh, and the object itself
+/// keeps facing +Z, also while its animation plays.
+#[test]
+fn forward_axis_keeps_a_single_object_facing_forward() {
+    use crate::animation::{AnimationClip, Curve, Keyframe, Keys, TangentMode};
+    let make = || {
+        let mut data = crate::render::mesh::primitive(crate::scene::PrimitiveMesh::Cube).clone();
+        for v in &mut data.vertices {
+            v.position[2] += 2.0; // a long nose towards +Z
+        }
+        let mut m = Model::default();
+        m.meshes.push(ModelMesh::new("Ship".into(), data, None));
+        m.nodes.push(ModelNode {
+            name: "Ship".into(),
+            parent: None,
+            position: Vec3::new(1.0, 2.0, 3.0),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::new(1.0, 2.0, 3.0),
+            meshes: vec![0],
+            skin: None,
+            lods: Vec::new(),
+        });
+        let key = |time: f32, value: f32| Keyframe {
+            time,
+            value,
+            tangent: TangentMode::Linear,
+        };
+        let curve = |property, a, b| Curve {
+            path: "Ship".into(),
+            property,
+            keys: Keys::new(vec![key(0.0, a), key(1.0, b)]),
+        };
+        let clip = AnimationClip {
+            length: 1.0,
+            curves: vec![
+                curve(Property::Rotation(0), 0.0, 40.0),
+                curve(Property::Position(2), 3.0, 5.0),
+                curve(Property::Scale(0), 1.0, 4.0),
+            ],
+            ..Default::default()
+        };
+        m.animations.push(ModelAnimation {
+            name: "Fly".into(),
+            clip,
+        });
+        m
+    };
+    let plain = make();
+    for axis in ForwardAxis::ALL {
+        let s = ModelImporter {
+            forward_axis: axis,
+            ..Default::default()
+        };
+        let m = process::apply(make(), &s, "Ship.obj");
+        let r = Quat::from_rotation_y(axis.degrees().to_radians());
+        assert!(
+            close(m.nodes[0].rotation * Vec3::Z, Vec3::Z, 1e-5),
+            "{axis:?}: the object still faces +Z"
+        );
+        let data = &m.meshes[0].data;
+        assert_outward(data);
+        // Unwrapping lightmap UVs reorders vertices: compare the bounds of both, posed.
+        for clip_time in [None, Some(0.0), Some(1.0)] {
+            let bounds = |m: &Model, turn: Quat| {
+                let w = world(m, 0, clip_time.map(|t| (&m.animations[0].clip, t)));
+                m.meshes[0].data.vertices.iter().fold(
+                    (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+                    |(lo, hi), v| {
+                        let p = turn * w.transform_point3(Vec3::from(v.position));
+                        (lo.min(p), hi.max(p))
+                    },
+                )
+            };
+            let (a, b) = (bounds(&m, Quat::IDENTITY), bounds(&plain, r));
+            assert!(
+                close(a.0, b.0, 1e-3) && close(a.1, b.1, 1e-3),
+                "{axis:?} at {clip_time:?}: {a:?} {b:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn normals_calculated_with_the_smoothing_angle() {
     let dir = temp_dir("normals");
@@ -653,6 +783,7 @@ fn import_settings_round_trip_and_old_meta_files_stay_unchanged() {
         scale_factor: 0.01,
         convert_units: false,
         axis_conversion: AxisConversion::ZUp,
+        forward_axis: ForwardAxis::ZMinus,
         normals: VectorSource::Calculate,
         smoothing_angle: 45.0,
         tangents: VectorSource::Import,
