@@ -17,6 +17,7 @@ pub mod presets;
 pub mod rich;
 pub mod scroll;
 pub mod text;
+pub mod tooltip;
 pub mod tree;
 
 pub use canvas::{CanvasPlacement, UiView};

@@ -2031,3 +2031,91 @@ public class GroupMover : MonoBehaviour
         facing(child)
     );
 }
+
+#[test]
+fn csharp_instantiates_prefabs_by_path() {
+    if skip() {
+        return;
+    }
+    let spawner = r#"
+using Misty;
+public class Spawner : MonoBehaviour
+{
+    const string Path = "Assets/Prefabs/Bullet.prefab";
+    static string At(GameObject g)
+    {
+        var p = g.transform.position;
+        return $"{g.name} {p.x},{p.y},{p.z} yaw {Mathf.Round(g.transform.eulerAngles.y)}";
+    }
+    void Start()
+    {
+        Debug.Log(At(Instantiate(Path)));
+        Debug.Log(At(Instantiate(Path, new Vector3(1, 2, 3))));
+        Debug.Log(At(Misty.Object.Instantiate(Path, new Vector3(4, 5, 6), Quaternion.Euler(0, 90, 0))));
+        var child = Instantiate(Path, transform);
+        Debug.Log(At(child) + " under " + child.transform.parent.name);
+        child = Instantiate(Path, new Vector3(9, 0, 0), Quaternion.identity, transform);
+        Debug.Log(At(child) + " under " + child.transform.parent.name);
+        try { Instantiate("Assets/Prefabs/Nope.prefab", Vector3.zero); }
+        catch (System.InvalidOperationException e) { Debug.Log("failed: " + e.Message); }
+        try { Instantiate(""); }
+        catch (System.ArgumentException) { Debug.Log("empty path"); }
+    }
+}
+"#;
+    let bullet = "using Misty;\npublic class Bullet : MonoBehaviour { void Awake() { Debug.Log(\"awake \" + name); } }";
+    let root = project(&[("Spawner.cs", spawner), ("Bullet.cs", bullet)]);
+    std::fs::create_dir_all(root.join("Assets/Prefabs")).unwrap();
+    let mut scene = Scene::new("t");
+    let b = scene.spawn("Bullet", None);
+    let mut t = scene.transform(b);
+    t.position = Vec3::new(0.0, 7.0, 0.0);
+    t.set_euler(Vec3::new(0.0, 45.0, 0.0));
+    scene.set_transform(b, t);
+    attach(&mut scene, b, "Bullet.cs");
+    crate::scene::prefab::Prefab::from_scene(&scene, b)
+        .save(&root.join("Assets/Prefabs/Bullet.prefab"))
+        .unwrap();
+    scene.despawn(b);
+    let s = scene.spawn("Spawner", None);
+    let mut t = scene.transform(s);
+    t.position = Vec3::new(100.0, 0.0, 0.0);
+    scene.set_transform(s, t);
+    attach(&mut scene, s, "Spawner.cs");
+
+    let physics = Physics::build(&scene, Vec3::ZERO);
+    let mut host = ScriptHost::start(&mut scene, physics, root);
+    let mut time = Time::default();
+    time.advance(1.0 / 60.0);
+    host.update(&mut scene, &time, Input::default());
+    let logs = host.take_logs();
+    host.shutdown(&mut scene);
+    let said = |k: LogKind| -> Vec<&str> {
+        let of = logs.iter().filter(|(l, _)| *l == k);
+        of.map(|(_, t)| t.as_str()).collect()
+    };
+    let lines = said(LogKind::Info);
+    assert_eq!(
+        lines[..7],
+        [
+            "Bullet(Clone) 0,7,0 yaw 45",
+            "Bullet(Clone) 1,2,3 yaw 45",
+            "Bullet(Clone) 4,5,6 yaw 90",
+            "Bullet(Clone) 100,7,0 yaw 45 under Spawner",
+            "Bullet(Clone) 9,0,0 yaw 0 under Spawner",
+            "failed: Instantiate(\"Assets/Prefabs/Nope.prefab\") failed (see the Console).",
+            "empty path",
+        ],
+        "{logs:?}"
+    );
+    let awake = lines
+        .iter()
+        .filter(|l| **l == "awake Bullet(Clone)")
+        .count();
+    assert_eq!(awake, 5, "each copy's script runs: {lines:?}");
+    let errors = said(LogKind::Error);
+    assert!(
+        errors.len() == 1 && errors[0].contains("Nope.prefab"),
+        "{errors:?}"
+    );
+}

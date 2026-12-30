@@ -362,6 +362,37 @@ impl Default for UiDropdown {
     }
 }
 
+/// Box with a text beside the pointer while it rests on this UI object (or a child of it).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiTooltip {
+    pub enabled: bool,
+    /// Rich text tags work; empty shows no box.
+    pub text: String,
+    /// Seconds the pointer rests before the box shows.
+    pub delay: f32,
+    /// Em size in canvas units.
+    pub font_size: f32,
+    pub text_color: [f32; 4],
+    pub background_color: [f32; 4],
+    /// Longer lines wrap (canvas units).
+    pub max_width: f32,
+}
+
+impl Default for UiTooltip {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            text: "Tooltip".into(),
+            delay: 0.4,
+            font_size: 14.0,
+            text_color: [1.0; 4],
+            background_color: [0.08, 0.08, 0.1, 0.94],
+            max_width: 260.0,
+        }
+    }
+}
+
 /// How a Scroll Rect treats content dragged past its edges.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MovementType {
@@ -570,6 +601,7 @@ scene_component! {
     UiScrollbar => "Scrollbar", "UI";
     UiInputField => "Input Field", "UI";
     UiDropdown => "Dropdown", "UI";
+    UiTooltip => "UI Tooltip", "UI";
     UiScrollRect => "Scroll Rect", "UI";
     UiMask => "Mask", "UI";
     UiRectMask2D => "Rect Mask 2D", "UI";
