@@ -9,7 +9,7 @@ use misty_engine::scene::{
     GridLayoutGroup, HorizontalLayoutGroup, InputContentType, LayoutElement, LinearLayout,
     MovementType, Padding, Selectable, SliderDirection, UiDropdown, UiInputField, UiMask,
     UiRawImage, UiRectMask2D, UiScrollRect, UiScrollbar, UiSlider, UiToggle, UiToggleGroup,
-    VerticalLayoutGroup,
+    UiTooltip, VerticalLayoutGroup,
 };
 
 use super::super::call_methods::{CallTargets, method_field};
@@ -29,6 +29,7 @@ pub fn icon(name: &str) -> Option<&'static str> {
         "Scrollbar" => "⇕",
         "Input Field" => "⌨",
         "Dropdown" => "⏷",
+        "UI Tooltip" => "🗨",
         "Scroll Rect" => "↕",
         "Mask" | "Rect Mask 2D" => "◩",
         "Horizontal Layout Group" => "⫼",
@@ -63,6 +64,7 @@ macro_rules! flags {
 
 flags! {
     "Raw Image" => UiRawImage,
+    "UI Tooltip" => UiTooltip,
     "Scroll Rect" => UiScrollRect,
     "Mask" => UiMask,
     "Rect Mask 2D" => UiRectMask2D,
@@ -132,6 +134,7 @@ pub fn edit(ui: &mut Ui, state: &mut EditorState, e: Entity, name: &str) -> bool
             edit_copy::<UiInputField>(state, e, |c| input_field(ui, c, &objs, &targets))
         }
         "Dropdown" => edit_copy::<UiDropdown>(state, e, |c| dropdown(ui, c, &objs, &targets)),
+        "UI Tooltip" => edit_copy::<UiTooltip>(state, e, |c| tooltip(ui, c)),
         "Scroll Rect" => edit_copy::<UiScrollRect>(state, e, |c| scroll_rect(ui, c, &objs)),
         "Mask" => edit_copy::<UiMask>(state, e, |c| {
             grid(ui, "ui_mask", |ui| {
@@ -495,6 +498,37 @@ fn input_field(ui: &mut Ui, f: &mut UiInputField, objs: &Objects, targets: &Call
         objs,
         targets,
     );
+    ch
+}
+
+fn tooltip(ui: &mut Ui, t: &mut UiTooltip) -> bool {
+    let mut ch = ui
+        .add(
+            egui::TextEdit::multiline(&mut t.text)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        )
+        .changed();
+    let number = |ui: &mut Ui, label: &str, v: &mut f32, speed: f64, min: f32| {
+        ui.label(label);
+        let c = ui
+            .add(egui::DragValue::new(v).speed(speed).range(min..=f32::MAX))
+            .changed();
+        ui.end_row();
+        c
+    };
+    ch |= grid(ui, "ui_tooltip", |ui| {
+        let mut c = number(ui, "Delay", &mut t.delay, 0.01, 0.0);
+        c |= number(ui, "Font Size", &mut t.font_size, 0.25, 1.0);
+        c |= number(ui, "Max Width", &mut t.max_width, 1.0, 20.0);
+        ui.label("Text Color");
+        c |= color(ui, &mut t.text_color);
+        ui.end_row();
+        ui.label("Background");
+        c |= color(ui, &mut t.background_color);
+        ui.end_row();
+        c
+    });
     ch
 }
 

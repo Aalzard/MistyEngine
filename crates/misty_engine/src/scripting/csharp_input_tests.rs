@@ -236,6 +236,48 @@ fn csharp_event_system_selection_and_on_select() {
     assert_eq!(settings.first_selected, Some(play));
 }
 
+const SLOT: &str = r#"
+using Misty;
+
+public class Slot : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    [Tooltip("The attribute still works beside the component")]
+    public UITooltip tip;
+
+    void Start()
+    {
+        tip = GetComponent<UITooltip>();
+        tip.text = "Axe";
+        tip.delay = 0.5f;
+        Debug.Log($"{tip.text} {tip.delay} {tip.enabled}");
+    }
+
+    public void OnPointerEnter(PointerEventData e) { Debug.Log($"enter {name} over {e.pointerEnter.name} {e.position}"); }
+    public void OnPointerExit(PointerEventData e) { Debug.Log($"exit {name} over {(e.pointerEnter == null ? "null" : e.pointerEnter.name)}"); }
+}
+"#;
+
+#[test]
+fn csharp_pointer_enter_exit_and_tooltip() {
+    if skip() {
+        return;
+    }
+    let root = project("hover", &[("Slot.cs", SLOT), ("Logger.cs", LOGGER)]);
+    let (mut scene, play, _, _) = menu();
+    scene.add(play, crate::scene::UiTooltip::default());
+    attach(&mut scene, play, "Slot.cs");
+    let mut rig = Rig::new(scene, root);
+    assert_eq!(rig.frame(pointer(Vec2::new(5.0, 5.0))), ["Axe 0.5 True"]);
+    let at = Vec2::new(400.0, 260.0);
+    let expected = format!("enter Play over Play {}", "(400.00, 340.00)");
+    assert_eq!(rig.frame(pointer(at)), [expected]);
+    assert!(rig.frame(pointer(at)).is_empty());
+    assert_eq!(
+        rig.frame(pointer(Vec2::new(5.0, 5.0))),
+        ["exit Play over null"]
+    );
+}
+
 // ---- touches -------------------------------------------------------------------------------
 
 const TOUCH_READER: &str = r#"

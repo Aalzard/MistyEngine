@@ -2087,6 +2087,8 @@ impl ScriptHost {
     /// widget input, then On Click / On Value Changed calls and Lua listeners.
     fn ui_events(&mut self) {
         let before = self.ui.selected;
+        let over_before = self.ui.over.clone();
+        let mut pointer_at = Vec2::ZERO;
         let mut events = Vec::new();
         {
             let Some(mut w) = self.lua.app_data_mut::<World>() else {
@@ -2111,7 +2113,15 @@ impl ScriptHost {
                 }
             }
             events.extend(self.ui.update(&mut w.scene, &pointer));
+            if let Some(p) = pointer.position {
+                pointer_at = Vec2::new(p.x, pointer.screen.y - p.y);
+            }
             w.ui_selected = self.ui.selected;
+        }
+        // OnPointerExit / OnPointerEnter first, like the familiar engine.
+        if over_before != self.ui.over {
+            let over = self.ui.over.clone();
+            self.ui_pointer_moved(&over_before, &over, pointer_at);
         }
         // OnDeselect / OnSelect when the selection moved (pointer, navigation or a script),
         // before the clicks and value changes, like Unity's event system.

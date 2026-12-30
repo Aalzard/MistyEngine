@@ -172,6 +172,7 @@ variables of type GameObject are object fields too.
 | Scrollbar (UI) | `value` (0..1), `size`, `numberOfSteps`, `interactable`, `onValueChanged` (number) |
 | InputField (UI) | `text` (filtered by the content type and limit), `characterLimit`, `contentType` (`"Standard"`, `"IntegerNumber"`, `"DecimalNumber"`, `"Password"`), `readOnly`, `interactable`, `onValueChanged` / `onEndEdit` (string) |
 | Dropdown (UI) | `value` (0-based index), `options` (array of strings; read or assign), `captionText`, `AddOptions({…})`, `ClearOptions()`, `RefreshShownValue()`, `interactable`, `onValueChanged` (integer) |
+| UITooltip (UI) | `GetComponent("UITooltip")`: `text` (rich text tags work; empty shows nothing), `delay` (seconds), `enabled`, `gameObject` |
 | ScrollRect (UI) | `horizontal`, `vertical`, `enabled`, `content` (GameObject) |
 | RawImage (UI) | `color`, `texture`, `enabled`, `gameObject` |
 | `Color` | `new(r,g,b [,a])` (0..1), `white black red green blue yellow cyan magenta gray clear`, `Lerp(a,b,t)`; `.r .g .b .a`, `* number/Color`, `==` |
@@ -679,6 +680,19 @@ Events run in the UI step of the frame (before `FixedUpdate`/`Update`). A value 
 `slider.value = 3`) is reported in the next frame's UI step rather than inside the assignment; a widget created
 this frame starts reporting from the next one. Sample: `Assets/Scenes/UIWidgetsDemo.scene` with
 `Assets/Scripts/SettingsMenu.lua`.
+
+**Hover.** Scripts on a UI object hear `OnPointerEnter()` when the pointer moves onto the object or a child of it,
+and `OnPointerExit()` when it leaves both (moving onto the button's own Text is no exit). The object, or a child,
+needs an Image, Raw Image or Text with Raycast Target on. An object that is switched off under the pointer gets no
+`OnPointerExit`; use `OnDisable` for that.
+
+```lua
+function Slot:OnPointerEnter() self.info:SetActive(true) end
+function Slot:OnPointerExit() self.info:SetActive(false) end
+```
+For a plain text box no script is needed: add **UI Tooltip** (Add Archetype ▸ UI) to the button and type the text. While
+playing, a box with it shows beside the pointer after Delay seconds, stays inside the canvas and goes when the
+pointer leaves or presses. Change it from a script with `GetComponent("UITooltip").text = item.name`.
 
 Keyboard and gamepad navigation moves the selection between selectables (each one's Navigation: Automatic,
 Horizontal, Vertical, Explicit or None). The Event System reads Navigate / Submit / Cancel from the "UI" map of
@@ -1471,7 +1485,9 @@ IEnumerator Start()
 ```
 
 **API so far:**
-- `Object`: `Instantiate(original[, position, rotation][, parent])`, `Destroy(obj[, seconds])`,
+- `Object`: `Instantiate(original[, position, rotation][, parent])`,
+  `Instantiate("Assets/Prefabs/Bullet.prefab"[, position[, rotation[, parent]]])` and
+  `Instantiate(path, parent)` (a prefab by its project path; returns the new `GameObject`), `Destroy(obj[, seconds])`,
   `FindObjectOfType<T>()`, `FindObjectsOfType<T>()`, `name`; a destroyed object `== null`.
 - `GameObject`: `Find`, `FindWithTag`, `FindGameObjectsWithTag`, `name`, `tag`, `CompareTag`,
   `activeSelf`, `activeInHierarchy`, `SetActive`, `transform`, `GetComponent<T>()`,
@@ -1689,7 +1705,10 @@ IEnumerator Start()
   `button.Select()` (also on `Toggle`, `Slider`, `InputField`). Scripts on the object the
   selection moves to / off hear `OnSelect` / `OnDeselect` (and the selected one `OnCancel`),
   with no parameter or a `BaseEventData` (`selectedObject`, `Use()`); `ISelectHandler`,
-  `IDeselectHandler` and `ICancelHandler` declare them.
+  `IDeselectHandler` and `ICancelHandler` declare them. `OnPointerEnter` / `OnPointerExit` (no
+  parameter or a `PointerEventData`: `pointerEnter`, `position`; `IPointerEnterHandler`,
+  `IPointerExitHandler`) say when the pointer moves onto / off a UI object, and `UITooltip`
+  (`text`, `delay`, `enabled`) is its ready-made tooltip box (see Hover above).
 - Math: `Vector2`, `Vector3`, `Quaternion` (`Euler`, `AngleAxis`, `LookRotation`, `Slerp`,
   `Lerp`, `RotateTowards`, `FromToRotation`, `Inverse`, `Angle`), `Mathf` (with `SmoothDamp`,
   `MoveTowards`, `Repeat`, `PingPong`, `DeltaAngle`, …), `Random` (`Range`, `value`,

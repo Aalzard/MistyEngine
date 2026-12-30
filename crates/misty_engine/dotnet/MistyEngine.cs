@@ -577,6 +577,22 @@ namespace Misty
         public static T Instantiate<T>(T original, Transform parent) where T : Object =>
             Internal.Native.Clone(original, null, null, parent);
 
+        /// <summary>A copy of the prefab at the project path `path`
+        /// ("Assets/Prefabs/Bullet.prefab"), named "Name(Clone)", where the prefab was saved.</summary>
+        public static GameObject Instantiate(string path) =>
+            Internal.Native.ClonePrefab(path, null, null, null);
+        /// <summary>A copy of the prefab at `path`, at `position` with the prefab's own rotation.</summary>
+        public static GameObject Instantiate(string path, Vector3 position) =>
+            Internal.Native.ClonePrefab(path, position, null, null);
+        /// <summary>A copy of the prefab at `path`, at `position` and `rotation` (world space).</summary>
+        public static GameObject Instantiate(string path, Vector3 position, Quaternion rotation) =>
+            Internal.Native.ClonePrefab(path, position, rotation, null);
+        public static GameObject Instantiate(string path, Vector3 position, Quaternion rotation, Transform parent) =>
+            Internal.Native.ClonePrefab(path, position, rotation, parent);
+        /// <summary>A copy of the prefab at `path` under `parent`, at the prefab's local placement.</summary>
+        public static GameObject Instantiate(string path, Transform parent) =>
+            Internal.Native.ClonePrefab(path, null, null, parent);
+
         /// <summary>Destroy a GameObject (and its children) after this frame's updates, or after
         /// `t` seconds.</summary>
         public static void Destroy(Object obj, float t = 0f) => Internal.Host.Destroy(obj, t);
@@ -2296,6 +2312,19 @@ namespace Misty
         public UnityEvent<string> onEndEdit => new UnityEvent<string>(id, 2);
     }
 
+    /// <summary>A UI Tooltip: a box with `text` beside the pointer while it rests on the object.</summary>
+    public sealed class UITooltip : UIBehaviour
+    {
+        internal UITooltip(ulong id) : base(id) { }
+        internal override int Kind => 16;
+        internal override string TypeName => "UITooltip";
+        public bool enabled { get => GetBool(0); set => SetBool(0, value); }
+        /// <summary>What the box says (rich text tags work); empty shows no box.</summary>
+        public string text { get => GetText(); set => SetText(value); }
+        /// <summary>Seconds the pointer rests on the object before the box shows.</summary>
+        public float delay { get => GetFloat(1); set => SetFloat(1, value); }
+    }
+
     // ---- PlayerPrefs ---------------------------------------------------------------------------
 
     /// <summary>Small values kept between runs of the game (settings, high scores).</summary>
@@ -2659,6 +2688,23 @@ namespace Misty
     public interface IDeselectHandler { void OnDeselect(BaseEventData eventData); }
     /// <summary>`OnCancel(BaseEventData)` on the selected object when Cancel is pressed.</summary>
     public interface ICancelHandler { void OnCancel(BaseEventData eventData); }
+
+    /// <summary>Data of a pointer event (`OnPointerEnter(PointerEventData)`, `OnPointerExit`).</summary>
+    public class PointerEventData : BaseEventData
+    {
+        internal PointerEventData(GameObject enter, Vector2 position) { pointerEnter = enter; this.position = position; }
+        /// <summary>The topmost UI object under the pointer (a button's Text, say), or null.</summary>
+        public GameObject pointerEnter { get; }
+        /// <summary>Pointer position in pixels, like `Input.mousePosition`.</summary>
+        public Vector2 position { get; }
+    }
+
+    /// <summary>Scripts hear `OnPointerEnter(PointerEventData)` (or `OnPointerEnter()`) when the
+    /// pointer moves onto their UI object or a child of it.</summary>
+    public interface IPointerEnterHandler { void OnPointerEnter(PointerEventData eventData); }
+    /// <summary>`OnPointerExit(PointerEventData)` when the pointer leaves the object and its
+    /// children.</summary>
+    public interface IPointerExitHandler { void OnPointerExit(PointerEventData eventData); }
 
     /// <summary>The UI selection that keyboard and gamepad navigation move, and the scene's
     /// Event System settings. A selection set by a script takes effect before the next frame's
@@ -3741,6 +3787,7 @@ namespace Misty
                 }
                 case 4: return new BaseEventData();
                 case 5: return new string(buf, 0, (int)Math.Clamp(v[15], 0, 512));
+                case 6: return new PointerEventData(Wrap(*(long*)v), new Vector2((float)v[1], (float)v[2]));
                 default: return null;
             }
         }
@@ -3889,6 +3936,7 @@ namespace Misty.Internal
         // ---- csharp_assets.rs ----
         public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> physicMaterial;
         public delegate* unmanaged<ulong, int, char*, int, float*, char*, int, int> audioExt;
+        public delegate* unmanaged<char*, int, int, Vector3*, Quaternion*, ulong, ulong> instantiatePrefab;
     }
 
     /// <summary>Same layout as `HitData` in csharp_native.rs.</summary>
@@ -4109,6 +4157,19 @@ namespace Misty.Internal
             if (copy == 0) throw new InvalidOperationException("Instantiate failed (see the Console).");
             object result = original is Transform ? new Transform(copy) : new GameObject(copy);
             return (T)result;
+        }
+
+        internal static GameObject ClonePrefab(string path, Vector3? position, Quaternion? rotation, Transform parent)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentException("The prefab path you want to instantiate is empty.");
+            Vector3 pos = position ?? default;
+            Quaternion rot = rotation ?? Quaternion.identity;
+            int flags = (position.HasValue ? 1 : 0) | (rotation.HasValue ? 2 : 0);
+            ulong copy;
+            fixed (char* p = path)
+                copy = api.instantiatePrefab(p, path.Length, flags, &pos, &rot, parent is null ? 0 : parent.id);
+            if (copy == 0) throw new InvalidOperationException($"Instantiate(\"{path}\") failed (see the Console).");
+            return new GameObject(copy);
         }
 
         internal static void Destroy(ulong id) => api.destroy(id);
@@ -4812,6 +4873,7 @@ namespace Misty.Internal
                 : t == typeof(Renderer) || t == typeof(MeshRenderer) ? 6
                 : t == typeof(Text) ? 10 : t == typeof(Image) ? 11 : t == typeof(Button) ? 12
                 : t == typeof(Toggle) ? 13 : t == typeof(Slider) ? 14 : t == typeof(InputField) ? 15
+                : t == typeof(UITooltip) ? 16
                 : t == typeof(Rigidbody2D) ? 20 : t == typeof(Collider2D) ? 21
                 : t == typeof(NavMeshAgent) ? 22 : t == typeof(ParticleSystem) ? 23
                 : t == typeof(BoxCollider) ? 30 : t == typeof(SphereCollider) ? 31
@@ -4835,6 +4897,7 @@ namespace Misty.Internal
                 13 => new Toggle(entity),
                 14 => new Slider(entity),
                 15 => new InputField(entity),
+                16 => new UITooltip(entity),
                 20 => new Rigidbody2D(entity),
                 21 => new Collider2D(entity),
                 22 => new NavMeshAgent(entity),

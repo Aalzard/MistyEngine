@@ -78,6 +78,26 @@ impl ScriptHost {
         self.call_if_defined_with(e, method, None, data);
     }
 
+    /// `OnPointerExit()` / `OnPointerEnter()` on the scripts of the UI objects the pointer left
+    /// and moved onto (`before` / `after`: the object under it, then its parents).
+    pub(super) fn ui_pointer_moved(
+        &mut self,
+        before: &[Entity],
+        after: &[Entity],
+        position: glam::Vec2,
+    ) {
+        let data = super::csharp::input::PendingArg::Pointer {
+            over: after.first().copied(),
+            position,
+        };
+        for e in before.iter().filter(|e| !after.contains(e)) {
+            self.call_if_defined_with(*e, "OnPointerExit", None, data.clone());
+        }
+        for e in after.iter().filter(|e| !before.contains(e)) {
+            self.call_if_defined_with(*e, "OnPointerEnter", None, data.clone());
+        }
+    }
+
     pub(super) fn ui_event(&mut self, ev: UiEvent) {
         let (e, event, label, arg) = match ev {
             // Scripts on the selected object hear Cancel as OnCancel().

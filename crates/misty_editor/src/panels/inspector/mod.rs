@@ -643,8 +643,33 @@ fn propagate(
         let Some(serde_json::Value::Object(mut obj)) = (info.to_json)(&state.scene.world, t) else {
             continue;
         };
-        merge_changes(&before, &after, &mut obj);
+        if name == "Rect Transform" {
+            merge_axes(&before, &after, &mut obj);
+        } else {
+            merge_changes(&before, &after, &mut obj);
+        }
         let _ = (info.from_json)(&mut state.scene.world, t, serde_json::Value::Object(obj));
+    }
+}
+
+/// [`merge_changes`] for a Rect Transform: X and Y are separate, as on the Transform, so typing
+/// a Pos X for several buttons keeps each one's own Pos Y.
+fn merge_axes(
+    before: &serde_json::Map<String, serde_json::Value>,
+    after: &serde_json::Map<String, serde_json::Value>,
+    target: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    use serde_json::Value;
+    for (k, v) in after {
+        if let (Some(Value::Array(old)), Value::Array(new), Some(Value::Array(t))) =
+            (before.get(k), v, target.get_mut(k))
+        {
+            for ((o, n), t) in old.iter().zip(new).zip(t) {
+                if o != n {
+                    *t = n.clone();
+                }
+            }
+        }
     }
 }
 
@@ -1274,6 +1299,38 @@ mod tests {
         let cb = s.scene.world.get::<&Camera>(b).unwrap();
         assert_eq!(cb.fov, 90.0);
         assert_eq!(cb.near, 2.0, "unchanged fields keep their own values");
+    }
+
+    #[test]
+    fn a_pos_x_edit_of_several_ui_objects_keeps_each_pos_y() {
+        use misty_engine::scene::RectTransform;
+        let mut s = state();
+        let at = |x: f32, y: f32| RectTransform {
+            anchored_position: glam::Vec2::new(x, y),
+            ..Default::default()
+        };
+        let list: Vec<Entity> = [40.0, 0.0, -40.0]
+            .into_iter()
+            .map(|y| {
+                let e = s.scene.spawn("Button", None);
+                s.scene.add(e, at(5.0, y));
+                e
+            })
+            .collect();
+        let before = to_json(&s, list[0], "Rect Transform");
+        s.scene
+            .world
+            .get::<&mut RectTransform>(list[0])
+            .unwrap()
+            .anchored_position
+            .x = 30.0;
+        propagate(&mut s, &list, "Rect Transform", before);
+        for (e, y) in list.iter().zip([40.0, 0.0, -40.0]) {
+            assert_eq!(
+                *s.scene.world.get::<&RectTransform>(*e).unwrap(),
+                at(30.0, y)
+            );
+        }
     }
 
     #[test]

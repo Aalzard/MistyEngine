@@ -10,7 +10,7 @@ use super::api::{LGameObject, with_world};
 use super::ui_api::{LColor, get, set};
 use crate::scene::{
     InputContentType, UiDropdown, UiInputField, UiRawImage, UiScrollRect, UiScrollbar, UiSlider,
-    UiToggle, UiToggleGroup,
+    UiToggle, UiToggleGroup, UiTooltip,
 };
 use crate::ui::driven::{clamp_scrollbar, clamp_slider};
 use crate::ui::input_field::sanitize;
@@ -157,6 +157,8 @@ pub struct LScrollbar(pub Entity);
 pub struct LInputField(pub Entity);
 #[derive(Clone, Copy)]
 pub struct LDropdown(pub Entity);
+#[derive(Clone, Copy)]
+pub struct LUITooltip(pub Entity);
 #[derive(Clone, Copy)]
 pub struct LScrollRect(pub Entity);
 #[derive(Clone, Copy)]
@@ -384,6 +386,30 @@ impl UserData for LDropdown {
     }
 }
 
+impl UserData for LUITooltip {
+    fn add_fields<F: UserDataFields<Self>>(f: &mut F) {
+        f.add_field_method_get("enabled", |lua, t| get(lua, t.0, |c: &UiTooltip| c.enabled));
+        f.add_field_method_set("enabled", |lua, t, v: bool| {
+            set(lua, t.0, |c: &mut UiTooltip| c.enabled = v)
+        });
+        f.add_field_method_get("text", |lua, t| {
+            get(lua, t.0, |c: &UiTooltip| c.text.clone())
+        });
+        f.add_field_method_set("text", |lua, t, v: Value| {
+            let s = match v {
+                Value::Nil => String::new(),
+                other => other.to_string()?,
+            };
+            set(lua, t.0, |c: &mut UiTooltip| c.text = s)
+        });
+        f.add_field_method_get("delay", |lua, t| get(lua, t.0, |c: &UiTooltip| c.delay));
+        f.add_field_method_set("delay", |lua, t, v: f32| {
+            set(lua, t.0, |c: &mut UiTooltip| c.delay = v.max(0.0))
+        });
+        f.add_field_method_get("gameObject", |_, t| Ok(LGameObject(t.0)));
+    }
+}
+
 impl UserData for LScrollRect {
     fn add_fields<F: UserDataFields<Self>>(f: &mut F) {
         f.add_field_method_get("enabled", |lua, s| {
@@ -447,6 +473,7 @@ pub fn component(lua: &Lua, e: Entity, name: &str) -> Result<Option<Value>> {
         "Scrollbar" => has(|w, e| w.get::<&UiScrollbar>(e).is_ok())?,
         "InputField" => has(|w, e| w.get::<&UiInputField>(e).is_ok())?,
         "Dropdown" => has(|w, e| w.get::<&UiDropdown>(e).is_ok())?,
+        "UITooltip" => has(|w, e| w.get::<&UiTooltip>(e).is_ok())?,
         "ScrollRect" => has(|w, e| w.get::<&UiScrollRect>(e).is_ok())?,
         "RawImage" => has(|w, e| w.get::<&UiRawImage>(e).is_ok())?,
         _ => false,
@@ -461,6 +488,7 @@ pub fn component(lua: &Lua, e: Entity, name: &str) -> Result<Option<Value>> {
         "Scrollbar" => lua.create_userdata(LScrollbar(e))?,
         "InputField" => lua.create_userdata(LInputField(e))?,
         "Dropdown" => lua.create_userdata(LDropdown(e))?,
+        "UITooltip" => lua.create_userdata(LUITooltip(e))?,
         "ScrollRect" => lua.create_userdata(LScrollRect(e))?,
         _ => lua.create_userdata(LRawImage(e))?,
     };

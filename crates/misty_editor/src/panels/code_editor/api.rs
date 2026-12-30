@@ -481,6 +481,7 @@ pub const COMPONENTS: &[&str] = &[
     "Scrollbar",
     "InputField",
     "Dropdown",
+    "UITooltip",
     "ScrollRect",
 ];
 
