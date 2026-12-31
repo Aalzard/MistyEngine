@@ -365,6 +365,7 @@ pub fn components() -> &'static [ComponentInfo] {
             ComponentInfo::of::<super::UiScrollbar>(),
             ComponentInfo::of::<super::UiInputField>(),
             ComponentInfo::of::<super::UiDropdown>(),
+            ComponentInfo::of::<super::UiTooltip>(),
             ComponentInfo::of::<super::UiScrollRect>(),
             ComponentInfo::of::<super::UiMask>(),
             ComponentInfo::of::<super::UiRectMask2D>(),

@@ -100,6 +100,9 @@ enum Drag {
 pub struct UiInteraction {
     /// Selectable under the pointer.
     pub hovered: Option<Entity>,
+    /// The topmost UI object under the pointer and its parents, nearest first.
+    pub over: Vec<Entity>,
+    tooltip: super::tooltip::TooltipState,
     /// Selectable the current press started on.
     pub pressed: Option<Entity>,
     pub selected: Option<Entity>,
@@ -203,6 +206,7 @@ impl UiInteraction {
         let hit_at = input.position.and_then(|p| raycast_hit(&l, scene, p));
         let hit = hit_at.map(|h| h.0);
         self.hovered = hit.and_then(|h| ancestor(scene, h, is_selectable));
+        self.over = std::iter::successors(hit, |e| scene.parent(*e)).collect();
         self.moved_bars.clear();
         // The pointer in canvas pixels: of the canvas a press started on while it lasts, else of
         // the canvas under it (an overlay's pixels are the image's).
@@ -256,6 +260,10 @@ impl UiInteraction {
         self.scroll_rects(scene, &l, input.dt);
         self.caret_time += input.dt;
         self.diff_values(scene, &mut events);
+        let resting = hit
+            .zip(hit_at.map(|h| h.1))
+            .filter(|_| !input.held && !input.down);
+        self.tooltip.update(scene, &l, resting, input.dt);
         events
     }
 

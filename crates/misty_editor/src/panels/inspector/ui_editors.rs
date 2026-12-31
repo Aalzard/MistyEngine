@@ -34,6 +34,7 @@ pub const NAMES: &[&str] = &[
     "Scrollbar",
     "Input Field",
     "Dropdown",
+    "UI Tooltip",
     "Scroll Rect",
     "Mask",
     "Rect Mask 2D",
