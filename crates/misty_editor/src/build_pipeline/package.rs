@@ -1324,6 +1324,47 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A baked reflection probe is packed with its scene and loads from the packed build
+    /// alone. It was packed but read from the disk, so built games had no baked probes.
+    #[test]
+    fn baked_reflection_probes_load_from_the_packed_build() {
+        use misty_engine::render::probes::{ProbeData, cube::Cube, store};
+        let root = project("probes");
+        let rel = "Assets/Scenes/A/ReflectionProbe-0.probe";
+        let base = Cube::from_fn(16, |d| {
+            misty_engine::glam::Vec3::new(d.x.max(0.0), 0.25, 0.5)
+        });
+        ProbeData::from_capture(&base, 4)
+            .save(&root.join(rel))
+            .unwrap();
+        let saved = ProbeData::load(&root.join(rel)).unwrap();
+        std::fs::write(
+            root.join("Assets/Scenes/A.scene"),
+            format!(r#"{{ "baked": "{rel}" }}"#),
+        )
+        .unwrap();
+
+        let mut req = request(&root, BuildTarget::LinuxX64);
+        req.build.create_zip = false;
+        req.build.steam_app_id.clear();
+        let _ = std::fs::remove_dir_all(&req.out);
+        let player = root.join("player.bin");
+        std::fs::write(&player, "exe").unwrap();
+        package(&req, &player, &mut |_| {}).unwrap();
+        // Only the build is left: nothing to read loose.
+        std::fs::remove_dir_all(&root).unwrap();
+        let data = req.out.join("My_ Game_Data");
+        let pak = Pak::open(&data.join(PAK_FILE)).unwrap();
+        assert!(pak.contains(rel), "the probe is packed");
+        // Mounted like a bundle: the main mount is process-wide and other tests run beside it.
+        let mount = misty_engine::vfs::mount_bundle(&data, pak);
+        let loaded = store::load(&data.join(rel)).expect("the probe loads from the pak");
+        assert_eq!(*loaded, saved);
+
+        misty_engine::vfs::unmount_bundle(mount);
+        std::fs::remove_dir_all(&req.out).ok();
+    }
+
     /// A Dedicated Server build is marked as one and leaves textures, audio and compressed
     /// textures out.
     #[test]
