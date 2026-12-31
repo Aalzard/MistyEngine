@@ -779,7 +779,8 @@ return H
                 let text = serde_json::to_vec(&baked.index).unwrap();
                 w.add(compress::INDEX_FILE, &text).unwrap();
             }
-            let pak = misty_engine::pak::Pak::from_reader(Box::new(w.finish().unwrap())).unwrap();
+            let bytes = std::io::Cursor::new(w.finish().unwrap().into_inner());
+            let pak = misty_engine::pak::Pak::from_reader(Box::new(bytes)).unwrap();
             misty_engine::vfs::mount(&data, pak, std::time::SystemTime::UNIX_EPOCH);
             misty_engine::assets::set_project_root(&data);
             misty_engine::sprites::invalidate(rel);
