@@ -132,6 +132,7 @@
 "Grid and Snap..." = "الشبكة والالتقاط..."
 "Play" = "تشغيل"
 "Pause" = "إيقاف مؤقت"
+"Esc: leave full screen    Ctrl+P: play" = "Esc: الخروج من ملء الشاشة    Ctrl+P: تشغيل"
 "Ctrl+P: stop    Ctrl+Shift+P: pause and show the editor" = "Ctrl+P: إيقاف    Ctrl+Shift+P: إيقاف مؤقت وإظهار المحرر"
 "What Play does with the Scene Viewer. Full Screen fills the monitor with only the game, like a build; Ctrl+P stops it." = "ما يفعله التشغيل بعارض المشهد. يملأ Full Screen الشاشة باللعبة وحدها كما في النسخة المبنية، ويوقفها Ctrl+P."
 "Step" = "خطوة"

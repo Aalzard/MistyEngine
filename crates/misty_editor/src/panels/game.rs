@@ -476,7 +476,12 @@ fn toolbar(ui: &mut Ui, state: &mut EditorState) {
                 .width(110.0)
                 .show_ui(ui, |ui| {
                     for (i, t) in PLAY_TARGETS.iter().enumerate() {
-                        ui.selectable_value(&mut gv.play_mode_target, i, *t);
+                        if ui
+                            .selectable_value(&mut gv.play_mode_target, i, *t)
+                            .clicked()
+                        {
+                            gv.full_screen_request = None;
+                        }
                     }
                 })
                 .response

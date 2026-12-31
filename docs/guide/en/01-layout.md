@@ -115,9 +115,9 @@ plays the game when you press Play.
 - **Play Focused / Play Maximized / Play Unfocused / Play Full Screen**: Play Maximized makes
   the Scene Viewer fill the window until you stop. **Play Full Screen** covers the whole monitor
   with only the game, as in a build: no editor, no overlays, the aspect ratio of the monitor and
-  the VSync of Project Settings ▸ Player. All keys go to the game (Escape too, which also
-  frees a locked mouse), except these: **Ctrl+P** stops, **Ctrl+Shift+P** pauses and shows the editor (press it again to go back).
-  Alt+F4 and the game's own Quit button (`Application.Quit`) also stop it.
+  the VSync of Project Settings ▸ Player. All keys go to the game, except these: **Ctrl+P**
+  stops, **Ctrl+Shift+P** pauses and shows the editor (press it again to go back). Alt+F4 and
+  the game's own Quit button (`Application.Quit`) also stop it.
 
 ## Console
 

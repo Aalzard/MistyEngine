@@ -261,6 +261,9 @@ pub struct GameViewSettings {
     pub aspect: usize,
     pub scale: f32,
     pub play_mode_target: usize,
+    /// Full screen asked for by hand ([`EditorState::set_full_screen`]); `None` = as
+    /// `play_mode_target` says. Stop clears it.
+    pub full_screen_request: Option<bool>,
     pub mute: bool,
     pub stats: bool,
     /// Frame times and hitches shown by the Stats overlay (kept while it is on).
@@ -558,6 +561,7 @@ impl EditorState {
                 aspect: 0,
                 scale: 1.0,
                 play_mode_target: 0,
+                full_screen_request: None,
                 mute: false,
                 stats: false,
                 frame_history: Default::default(),
@@ -587,11 +591,30 @@ impl EditorState {
         s
     }
 
-    /// Play Full Screen is on and the game runs: the window shows only the game
-    /// (see `full_screen`). Paused, the editor is back.
+    /// The window covers the monitor and shows only the game (see `full_screen`): Play Full
+    /// Screen while the game runs, or [`Self::set_full_screen`]. Paused, the editor is back.
     pub fn full_screen(&self) -> bool {
-        self.play == PlayState::Playing
-            && self.game_view.play_mode_target == crate::panels::game::PLAY_FULL_SCREEN
+        let playing = self.play == PlayState::Playing;
+        let target = self.game_view.play_mode_target == crate::panels::game::PLAY_FULL_SCREEN;
+        self.play != PlayState::Paused
+            && self
+                .game_view
+                .full_screen_request
+                .unwrap_or(playing && target)
+    }
+
+    /// Enter or leave full screen now, in Edit mode or in the middle of Play, whatever the Play
+    /// menu says. The window follows on the next frame; Stop goes back to the editor.
+    pub fn set_full_screen(&mut self, on: bool) {
+        self.game_view.full_screen_request = Some(on);
+    }
+
+    /// Leave Play mode at the end of the frame, however many ask for it (two would start it
+    /// again: the action is a toggle).
+    pub fn push_stop(&mut self) {
+        if !self.actions.iter().any(|a| matches!(a, Action::TogglePlay)) {
+            self.push(Action::TogglePlay);
+        }
     }
 
     pub fn push(&mut self, action: Action) {

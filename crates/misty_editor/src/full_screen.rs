@@ -47,7 +47,7 @@ impl FullScreen {
     }
 
     /// "Ctrl+P: stop…" at the top for the first seconds: nothing else on screen says how to leave.
-    pub fn hint(&self, ui: &Ui) {
+    pub fn hint(&self, ui: &Ui, playing: bool) {
         let Some(alpha) = self
             .since
             .and_then(|t| hint_alpha(t.elapsed().as_secs_f32()))
@@ -55,7 +55,10 @@ impl FullScreen {
             return;
         };
         let color = Color32::WHITE.gamma_multiply(alpha);
-        let text = tr!("Ctrl+P: stop    Ctrl+Shift+P: pause and show the editor");
+        let text = match playing {
+            true => tr!("Ctrl+P: stop    Ctrl+Shift+P: pause and show the editor"),
+            false => tr!("Esc: leave full screen    Ctrl+P: play"),
+        };
         let painter = ui.painter();
         let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(14.0), color);
         let screen = ui.max_rect();
@@ -112,9 +115,10 @@ mod tests {
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .fullscreen = Some(window);
-        let out = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input, |ui| {
             fs.sync(ui.ctx(), wanted);
         });
+        out.textures_delta.clear();
         out.viewport_output[&egui::ViewportId::ROOT]
             .commands
             .iter()
@@ -165,6 +169,18 @@ mod tests {
         }
         s.play = PlayState::Playing;
         s.game_view.play_mode_target = 0;
+        assert!(!s.full_screen());
+        // By hand, whatever the Play menu says; paused still shows the editor.
+        s.set_full_screen(true);
+        assert!(s.full_screen());
+        s.play = PlayState::Paused;
+        assert!(!s.full_screen());
+        s.play = PlayState::Edit;
+        assert!(s.full_screen());
+        // Stop always goes back to the editor.
+        crate::play::start(&mut s);
+        assert!(s.full_screen());
+        crate::play::stop(&mut s);
         assert!(!s.full_screen());
         let _ = std::fs::remove_dir_all(&root);
     }

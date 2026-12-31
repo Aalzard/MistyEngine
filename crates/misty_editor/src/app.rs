@@ -326,6 +326,10 @@ impl EditorApp {
                     self.state.push(action);
                 }
             }
+            // No game to hear Escape in Edit mode: it leaves full screen.
+            if !self.state.play.in_play_mode() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.state.set_full_screen(false);
+            }
             return;
         }
         // Ctrl+K toggles the search palette; while it is open it owns the keyboard.
@@ -892,7 +896,10 @@ impl EditorApp {
         if closing && s.full_screen() && !s.files.quit_confirmed {
             // Alt+F4 closes the game, not the editor behind it.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            s.push(Action::TogglePlay);
+            match s.play.in_play_mode() {
+                true => s.push_stop(),
+                false => s.set_full_screen(false),
+            }
             ctx.request_repaint();
         } else if closing && s.code_editor.cancel_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -948,7 +955,8 @@ impl EditorApp {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 crate::panels::game::show_full_screen(ui, &mut self.state, self.gpu.as_mut());
-                self.full_screen.hint(ui);
+                let playing = self.state.play.in_play_mode();
+                self.full_screen.hint(ui, playing);
             });
     }
 
