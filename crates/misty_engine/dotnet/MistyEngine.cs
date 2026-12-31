@@ -2472,6 +2472,63 @@ namespace Misty
             name ??= "";
             fixed (char* p = name) return Internal.Native.api.app(2, 0, p, name.Length, null, 0) == 1;
         }
+        /// <summary>Send a named message to the project's editor scripts (Editor.OnMessage).
+        /// Values: numbers, booleans, strings, null, Vector3 and Color. A built game has no
+        /// editor and ignores it.</summary>
+        public static void SendToEditor(string name, params object[] values)
+        {
+            if (!isEditor) return;
+            var json = new System.Text.StringBuilder("[");
+            Json(json, name ?? "");
+            foreach (var v in values ?? new object[] { null })
+            {
+                json.Append(',');
+                Json(json, v);
+            }
+            string text = json.Append(']').ToString();
+            fixed (char* p = text)
+            {
+                if (Internal.Native.api.app(4, 0, p, text.Length, null, 0) < 0)
+                    throw new InvalidOperationException("Application.SendToEditor used outside a script callback");
+            }
+        }
+
+        static void Json(System.Text.StringBuilder o, object v)
+        {
+            static string N(double d) => double.IsFinite(d)
+                ? d.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "0";
+            switch (v)
+            {
+                case null: o.Append("null"); break;
+                case bool b: o.Append(b ? "true" : "false"); break;
+                case string s:
+                    o.Append('"');
+                    foreach (char c in s)
+                    {
+                        if (c == '"' || c == '\\') o.Append('\\').Append(c);
+                        else if (c < ' ' || char.IsSurrogate(c)) o.Append("\\u").Append(((int)c).ToString("x4"));
+                        else o.Append(c);
+                    }
+                    o.Append('"');
+                    break;
+                case Vector3 p:
+                    o.Append("{\"type\":\"Vector3\",\"x\":").Append(N(p.x)).Append(",\"y\":").Append(N(p.y))
+                        .Append(",\"z\":").Append(N(p.z)).Append('}');
+                    break;
+                case Color c:
+                    o.Append("{\"type\":\"Color\",\"r\":").Append(N(c.r)).Append(",\"g\":").Append(N(c.g))
+                        .Append(",\"b\":").Append(N(c.b)).Append(",\"a\":").Append(N(c.a)).Append('}');
+                    break;
+                case sbyte or byte or short or ushort or int or uint or long:
+                    o.Append(Convert.ToInt64(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); break;
+                case ulong or float or double or decimal:
+                    o.Append(N(Convert.ToDouble(v))); break;
+                case Enum e: Json(o, e.ToString()); break;
+                default:
+                    throw new ArgumentException("Application.SendToEditor can't send a " + v.GetType().Name);
+            }
+        }
+
         /// <summary>A folder the game can always write to: the project folder in the editor,
         /// the per-user folder that holds PlayerPrefs and saves in a built game.</summary>
         public static string persistentDataPath

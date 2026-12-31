@@ -568,6 +568,10 @@ pub fn set_active_defines(defines: Vec<String>) {
     *DEFINES.write().unwrap_or_else(|e| e.into_inner()) = defines;
 }
 
+/// Held by the tests that change the defines, which are process-wide.
+#[cfg(test)]
+pub static DEFINES_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn active_defines() -> Vec<String> {
     DEFINES.read().unwrap_or_else(|e| e.into_inner()).clone()
 }

@@ -3,6 +3,7 @@
 //! Titles read like commands ("Create Cube", "Lighting"); `path` is where the item lives in the
 //! menu bar. Entries that the menu bar handles without an [`Action`] get their own [`MenuRun`].
 
+use misty_engine::hecs::Entity;
 use misty_engine::scene::{LightType, PrimitiveMesh, registry};
 
 use misty_engine::preset;
@@ -21,17 +22,78 @@ pub enum MenuRun {
     Preferences,
     /// Assets ▸ Refresh.
     RefreshAssets,
-    /// Object ▸ Light ▸ Reflection Probe / Generate Reflection Probes.
-    CreateProbe,
+    /// Object ▸ Light ▸ Generate Reflection Probes.
     GenerateProbes,
-    /// Object ▸ First Person Player.
-    CreateFirstPersonPlayer,
     /// Help ▸ About.
     About,
     /// Help ▸ Tutorials.
     Tutorials,
     /// Help ▸ Layout Tour.
     LayoutTour,
+    CheckForUpdates,
+    ScriptingReference,
+    /// Assets ▸ Rename / Delete: the item selected in the Project window.
+    RenameAsset,
+    DeleteAsset,
+    SaveData,
+    LocalizationTables,
+    VersionControl,
+    SaveLayoutAs,
+    /// Tools ▸ Editor Scripts: off and on.
+    ToggleEditorScripts,
+    /// The Object menu's entries that are more than an [`Create`].
+    Make {
+        what: Make,
+        parent: Option<Entity>,
+    },
+}
+
+/// Objects made by their own tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Make {
+    World(misty_engine::world_gen::templates::Template),
+    MeshShape,
+    Ragdoll,
+    FirstPersonPlayer,
+    Tilemap(misty_engine::tilemap::GridLayout),
+    Light2D(misty_engine::light2d::Light2DType),
+    ReflectionProbe,
+    LightProbeGroup,
+    VirtualCamera(crate::vcam_tools::Kind),
+}
+
+impl Make {
+    fn run(self, s: &mut EditorState, parent: Option<Entity>) {
+        match self {
+            Make::World(t) => {
+                crate::panels::world_builder::templates::create_world(s, t, parent, true);
+            }
+            Make::MeshShape => crate::mesh_builder::open_new_shape(s),
+            Make::Ragdoll => crate::ragdoll_wizard::open(s, parent),
+            Make::FirstPersonPlayer => {
+                crate::fps_player::create(s, parent);
+            }
+            Make::Tilemap(layout) => {
+                crate::tile_palette::create_tilemap(s, parent, layout);
+            }
+            Make::Light2D(kind) => {
+                crate::tile_palette::create_light_2d(s, parent, kind);
+            }
+            Make::ReflectionProbe => crate::probe_tools::create_probe(s, parent),
+            Make::LightProbeGroup => crate::light_probe_tools::create_group(s, parent),
+            Make::VirtualCamera(kind) => crate::vcam_tools::make(s, parent, kind),
+        }
+    }
+}
+
+impl MenuRun {
+    /// The command to queue, so editor scripts hear of it (`EditorCommands`).
+    pub fn action(&self) -> Action {
+        match self {
+            MenuRun::Action(a) => a.clone(),
+            other => Action::Menu(Box::new(other.clone())),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -66,6 +128,13 @@ impl List {
         });
     }
 
+    /// An Object menu entry with a tool of its own: "Create Ragdoll" at "Object/…/Ragdoll…".
+    fn make(&mut self, what: Make, menu: &str, name: &str) {
+        let title = format!("Create {}", name.trim_end_matches('…'));
+        let run = MenuRun::Make { what, parent: None };
+        self.add(title, format!("Object/{menu}{name}"), run);
+    }
+
     fn create(&mut self, what: Create, menu: &str) {
         let name = what.default_name();
         let action = Action::Create { what, parent: None };
@@ -84,8 +153,14 @@ pub fn all(s: &EditorState) -> Vec<MenuCommand> {
     let mut l = List(Vec::new());
     file(&mut l, s);
     edit(&mut l);
-    assets(&mut l);
-    gameobject(&mut l);
+    assets(&mut l, s);
+    gameobject(&mut l, s);
+    l.action(
+        "Add Archetype",
+        "Archetype/Add...",
+        "Ctrl+Shift+A",
+        Action::OpenAddComponent,
+    );
     for info in registry::components().iter().filter(|c| c.user_visible()) {
         let (category, name) = (shown_name(info.category), shown_name(info.name));
         let path = format!("Archetype/{category}/{name}");
@@ -107,6 +182,11 @@ pub fn all(s: &EditorState) -> Vec<MenuCommand> {
         let path = crate::renames::menu_path(&m.path);
         l.action(title, &path, shortcut, Action::EditorMenu(m.path.clone()));
     }
+    help(&mut l, s);
+    l.0
+}
+
+fn help(l: &mut List, s: &EditorState) {
     l.action(
         "User Guide",
         "Help/User Guide",
@@ -120,7 +200,33 @@ pub fn all(s: &EditorState) -> Vec<MenuCommand> {
         "Help/About Misty Engine",
         MenuRun::About,
     );
-    l.0
+    l.add(
+        "Check for Updates",
+        "Help/Check for Updates…",
+        MenuRun::CheckForUpdates,
+    );
+    l.add(
+        "Scripting Reference",
+        "Help/Scripting Reference",
+        MenuRun::ScriptingReference,
+    );
+    if s.live.dev.enabled() {
+        let menu = "Help/Developer";
+        let rebuild = Action::RebuildAndRestart;
+        l.action(
+            "Rebuild & Restart",
+            &format!("{menu}/Rebuild & Restart"),
+            "",
+            rebuild,
+        );
+        let restart = Action::RestartIntoNewBuild;
+        l.action(
+            "Restart Into New Build",
+            &format!("{menu}/Restart Into New Build"),
+            "",
+            restart,
+        );
+    }
 }
 
 fn file(l: &mut List, s: &EditorState) {
@@ -152,6 +258,12 @@ fn file(l: &mut List, s: &EditorState) {
         "File/Save As...",
         "Ctrl+Shift+S",
         Action::SaveSceneAs,
+    );
+    l.action(
+        "Reload Scene",
+        "File/Reload Scene",
+        "Ctrl+Shift+R",
+        Action::ReloadScene,
     );
     open_scenes(l, s);
     let build = Action::OpenBuildSettings;
@@ -287,6 +399,12 @@ fn edit(l: &mut List) {
         };
         l.action(title, &format!("{menu}/{title}"), shortcut, action);
     }
+    l.action(
+        "Align With View",
+        "Object/Align With View",
+        "Ctrl+Shift+F",
+        Action::AlignWithView,
+    );
     let history = Tab::UndoHistory;
     l.action(
         history.title(),
@@ -297,7 +415,7 @@ fn edit(l: &mut List) {
     l.add("Preferences", "Edit/Preferences...", MenuRun::Preferences);
 }
 
-fn assets(l: &mut List) {
+fn assets(l: &mut List, s: &EditorState) {
     let kinds = AssetKind::ALL.into_iter().chain([
         AssetKind::SurfaceShader,
         AssetKind::UnlitShader,
@@ -333,10 +451,27 @@ fn assets(l: &mut List) {
             Action::CreateAsset(AssetKind::Tile2D(k)),
         );
     }
+    if crate::panels::behaviour_tree::package_installed() {
+        l.action(
+            "Create Behaviour Tree",
+            "Assets/Create/Behaviour Tree",
+            "",
+            Action::CreateAsset(AssetKind::BehaviourTree),
+        );
+    }
+    // On the item selected in the Project window.
+    if let Some(path) = &s.project.selected {
+        let show = Action::ShowInExplorer(path.clone());
+        l.action("Show in Explorer", "Assets/Show in Explorer", "", show);
+        l.add("Rename Asset", "Assets/Rename", MenuRun::RenameAsset);
+        let copy = Action::DuplicateAsset(path.clone());
+        l.action("Duplicate Asset", "Assets/Duplicate", "", copy);
+        l.add("Delete Asset", "Assets/Delete", MenuRun::DeleteAsset);
+    }
     l.add("Refresh", "Assets/Refresh", MenuRun::RefreshAssets);
 }
 
-fn gameobject(l: &mut List) {
+fn gameobject(l: &mut List, s: &EditorState) {
     l.create(Create::Empty, "");
     if let Some(empty) = l.0.last_mut() {
         empty.title = "Create Empty".into();
@@ -352,12 +487,26 @@ fn gameobject(l: &mut List) {
         l.create(Create::Primitive(p), "3D Object/");
     }
     l.create(Create::Terrain, "3D Object/");
-    l.add(
-        "Create First Person Player",
-        "Object/First Person Player",
-        MenuRun::CreateFirstPersonPlayer,
-    );
+    for t in misty_engine::world_gen::templates::Template::ALL {
+        l.make(Make::World(t), "3D Object/World/", t.label());
+    }
+    l.make(Make::MeshShape, "3D Object/", "Mesh Builder Shape…");
+    l.make(Make::Ragdoll, "3D Object/", "Ragdoll…");
+    l.make(Make::FirstPersonPlayer, "", crate::fps_player::NAME);
+    for layout in misty_engine::tilemap::GridLayout::ALL {
+        let name = match layout {
+            misty_engine::tilemap::GridLayout::Rectangle => "Rectangular",
+            misty_engine::tilemap::GridLayout::Isometric => "Isometric",
+        };
+        l.make(Make::Tilemap(layout), "2D Object/Tilemap/", name);
+        if let Some(m) = l.0.last_mut() {
+            m.title = format!("Create {name} Tilemap");
+        }
+    }
     l.create(Create::Sprite(None), "2D Object/");
+    if let Some(sprite) = l.0.last_mut() {
+        sprite.path = "Object/2D Object/Sprite".into();
+    }
     for shape in misty_engine::sprites::builtin::SHAPES {
         l.create(Create::Sprite(Some(shape)), "2D Object/Sprites/");
     }
@@ -366,8 +515,12 @@ fn gameobject(l: &mut List) {
     for kind in LightType::ALL {
         l.create(Create::Light(kind), "Light/");
     }
-    let probe = "Object/Light/Reflection Probe";
-    l.add("Create Reflection Probe", probe, MenuRun::CreateProbe);
+    for kind in misty_engine::light2d::Light2DType::ALL {
+        let name = format!("{} Light 2D", kind.label());
+        l.make(Make::Light2D(kind), "Light/", &name);
+    }
+    l.make(Make::ReflectionProbe, "Light/", "Reflection Probe");
+    l.make(Make::LightProbeGroup, "Light/", "Light Probe Group");
     let generate = "Object/Light/Generate Reflection Probes";
     l.add(
         "Generate Reflection Probes",
@@ -384,7 +537,27 @@ fn gameobject(l: &mut List) {
     for el in crate::ui_create::UiElement::ALL {
         l.create(Create::Ui(el), "UI/");
     }
-    l.create(Create::Camera, "");
+    l.create(Create::Camera, "Camera/");
+    for kind in crate::vcam_tools::Kind::ALL {
+        l.make(Make::VirtualCamera(kind), "Camera/", kind.label());
+    }
+    if let Some(parent) = s.selection.active() {
+        let action = Action::Create {
+            what: Create::Empty,
+            parent: Some(parent),
+        };
+        l.action(
+            "Create Empty Child",
+            "Object/Create Empty Child",
+            "Alt+Shift+N",
+            action,
+        );
+    }
+    for (name, first) in [("first", true), ("last", false)] {
+        let title = format!("Set as {name} sibling");
+        let path = format!("Object/{title}");
+        l.action(&title, &path, "", Action::SetSibling { first });
+    }
     let parent = Action::CreateEmptyParent;
     l.action(
         "Create Empty Parent",
@@ -402,6 +575,14 @@ fn gameobject(l: &mut List) {
 
 fn tools(l: &mut List) {
     use crate::vgeo_convert::{Command, Scope};
+    l.add(
+        "Editor Scripts",
+        "Tools/Editor Scripts",
+        MenuRun::ToggleEditorScripts,
+    );
+    if let Some(m) = l.0.last_mut() {
+        m.shortcut = "Ctrl+Shift+F12";
+    }
     for scope in [Scope::Scene, Scope::Project] {
         let path = format!("Tools/Rendering/{}...", scope.title());
         let action = Action::VirtualGeometry(Command::ConvertDialog(scope));
@@ -423,17 +604,24 @@ fn window(l: &mut List, s: &EditorState) {
         let menu = match tab {
             Tab::Animation | Tab::Animator => "Animation",
             Tab::AudioMixer => "Audio",
-            Tab::Lighting | Tab::OcclusionCulling => "Rendering",
-            Tab::Navigation => "AI",
+            Tab::Lighting | Tab::ShaderGraph | Tab::EffectGraph | Tab::OcclusionCulling => {
+                "Rendering"
+            }
+            Tab::ScriptGraph => "Visual Scripting",
+            Tab::Navigation | Tab::BehaviourTree => "AI",
             Tab::WorldBuilder => "Terrain",
-            Tab::Profiler => "Analysis",
+            Tab::WorldPartition => "World",
+            Tab::Profiler | Tab::FrameDebugger | Tab::MemoryProfiler => "Analysis",
             Tab::Timeline => "Sequencing",
             Tab::TilePalette => "2D",
             Tab::AssetGroups => "Asset Management",
             Tab::InputActions => "Input",
             _ => "General",
         };
-        let path = format!("Window/{menu}/{}", tab.title());
+        let path = match tab {
+            Tab::PackageManager => format!("Window/{}", tab.title()),
+            _ => format!("Window/{menu}/{}", tab.title()),
+        };
         l.action(tab.title(), &path, tab.shortcut(), Action::FocusTab(tab));
     }
     l.action(
@@ -441,6 +629,22 @@ fn window(l: &mut List, s: &EditorState) {
         "Window/Multiplayer/Multiplayer Play Mode",
         "",
         Action::OpenMultiplayerPlayMode,
+    );
+    l.add("Save Data", "Window/General/Save Data", MenuRun::SaveData);
+    l.add(
+        "Localization Tables",
+        "Window/General/Localization Tables",
+        MenuRun::LocalizationTables,
+    );
+    l.add(
+        "Version Control",
+        "Window/Version Control…",
+        MenuRun::VersionControl,
+    );
+    l.add(
+        "Save Layout",
+        "Window/Layouts/Save Layout...",
+        MenuRun::SaveLayoutAs,
     );
     for b in BuiltinLayout::ALL {
         let path = format!("Window/Layouts/{}", b.name());
@@ -451,6 +655,9 @@ fn window(l: &mut List, s: &EditorState) {
         let path = format!("Window/Layouts/{name}");
         let action = Action::LoadLayout(LayoutRef::User(name.clone()));
         l.action(&format!("{name} Layout"), &path, "", action);
+        let path = format!("Window/Layouts/Delete Layout/{name}");
+        let action = Action::DeleteLayout(name.clone());
+        l.action(&format!("Delete {name} Layout"), &path, "", action);
     }
     l.action(
         "Reset All Layouts",
@@ -469,15 +676,38 @@ pub fn run(s: &mut EditorState, run: &MenuRun) {
             s.refresh_assets();
             s.console.info("Asset database refreshed.");
         }
-        MenuRun::CreateProbe => crate::probe_tools::create_probe(s, None),
-        MenuRun::CreateFirstPersonPlayer => crate::fps_player::create(s, None),
+        MenuRun::Make { what, parent } => what.run(s, *parent),
         MenuRun::GenerateProbes => crate::probe_tools::generate(s),
         MenuRun::Tutorials => s.tutorials.window_open = true,
         MenuRun::LayoutTour => {
             crate::tutorials::start(s, crate::tutorials::LAYOUT_TOUR);
         }
-        MenuRun::About => s
-            .console
-            .info(concat!("Misty Engine ", env!("CARGO_PKG_VERSION"))),
+        MenuRun::About => {
+            s.about_open = true;
+            s.console
+                .info(concat!("Misty Engine ", env!("CARGO_PKG_VERSION")));
+        }
+        MenuRun::CheckForUpdates => s.updater.check_now(),
+        MenuRun::ScriptingReference => {
+            crate::api_docs::open_reference(s);
+        }
+        MenuRun::RenameAsset => {
+            if let Some(path) = s.project.selected.clone() {
+                s.project.start_rename(path);
+            }
+        }
+        MenuRun::DeleteAsset => s.project.confirm_delete = s.project.selected.clone(),
+        MenuRun::SaveData => crate::saveloc::save_data::open(s),
+        MenuRun::LocalizationTables => crate::saveloc::tables::open_window(s),
+        MenuRun::VersionControl => {
+            s.vcs.window.open = true;
+            let root = s.project.root.clone();
+            s.vcs.refresh_now(&root);
+        }
+        MenuRun::SaveLayoutAs => s.layouts.save_prompt = Some(String::new()),
+        MenuRun::ToggleEditorScripts => {
+            let on = !s.editor_scripts.enabled;
+            crate::editor_scripts::set_enabled(s, on);
+        }
     }
 }

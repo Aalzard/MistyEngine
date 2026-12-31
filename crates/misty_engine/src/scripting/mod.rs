@@ -37,6 +37,7 @@ pub mod csharp_fields;
 mod csharp_native;
 pub mod cursor_api;
 mod deadline;
+pub mod editor_link;
 pub mod event_system_api;
 pub mod input_actions_api;
 pub mod input_api;
@@ -303,6 +304,8 @@ pub struct World {
     pub video_events: Vec<crate::video::VideoEvent>,
     /// `Cursor.lockState` / `Cursor.visible` as last set by a script.
     pub cursor: CursorState,
+    /// `Application.SendToEditor` messages the editor has not taken yet.
+    pub editor_messages: Vec<editor_link::EditorMessage>,
     /// Multiplayer: mode, connections, spawned network objects.
     pub network: crate::network::NetSession,
     /// World Partition streaming as scripts see it (`WorldPartition`), and their requests.
@@ -441,6 +444,7 @@ impl World {
             video: crate::video::VideoPlayback::new(project_root_for_video),
             video_events: Vec::new(),
             cursor: CursorState::default(),
+            editor_messages: Vec::new(),
             network,
             streaming: Default::default(),
             graph_vars: Default::default(),
@@ -2347,6 +2351,11 @@ impl ScriptHost {
     /// `Cursor.lockState == CursorLockMode.None` and may lock it again on a click.
     pub fn release_cursor(&self) {
         self.with_world(|w| w.cursor = CursorState::default());
+    }
+
+    /// `Application.SendToEditor` messages since the last call.
+    pub fn take_editor_messages(&self) -> Vec<editor_link::EditorMessage> {
+        self.with_world(|w| std::mem::take(&mut w.editor_messages))
     }
 
     /// Scene loads and quit requests scripts made since the last call.

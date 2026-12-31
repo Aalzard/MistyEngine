@@ -400,6 +400,12 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
     {
         handles::show(ui, state, &camera, rect, hovered);
     }
+    crate::editor_scripts::control::overlay(
+        ui,
+        state,
+        crate::editor_scripts::control::Place::Scene,
+        rect,
+    );
     drop(overlay_scope);
     let suppressed = state.handles.click_suppressed() || brush_click;
     // Mesh Builder element modes pick vertices / edges / faces instead of objects.

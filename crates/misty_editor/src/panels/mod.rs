@@ -5,7 +5,7 @@ pub mod animator;
 pub mod asset_groups;
 pub mod audio_mixer;
 pub mod code_editor;
-mod console;
+pub mod console;
 pub(crate) mod folder_colors;
 pub mod game;
 pub(crate) mod hierarchy;

@@ -272,6 +272,28 @@ pub struct GameViewSettings {
     /// The VSync preference as saved (`None` = not read yet); the window's present mode
     /// follows it (`app::apply_vsync`).
     pub vsync: Option<bool>,
+    /// The game renders at this size whatever the panel's (`GameView.SetResolution`).
+    pub fixed: Option<[u32; 2]>,
+    /// In place of the Quality level's Render Scale (`GameView.renderScale`).
+    pub render_scale: Option<f32>,
+    /// The game image was drawn in the last frame (its panel is in front).
+    pub drawn: bool,
+}
+
+impl GameViewSettings {
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
+            .unwrap_or_else(|| misty_engine::quality::active().render_scale)
+    }
+
+    /// Game pixels per point of the game image `view`.
+    pub fn pixels_per_point(&self, ppp: f32, view: egui::Rect) -> f32 {
+        let shown = match self.fixed {
+            Some([w, _]) if view.is_positive() => w as f32 / view.width(),
+            _ => ppp,
+        };
+        shown * self.render_scale()
+    }
 }
 
 pub struct EditorState {
@@ -567,6 +589,9 @@ impl EditorState {
                 frame_history: Default::default(),
                 gizmos: false,
                 vsync: None,
+                fixed: None,
+                render_scale: None,
+                drawn: false,
             },
             profiler: Default::default(),
             frame_debugger: Default::default(),
@@ -601,6 +626,12 @@ impl EditorState {
                 .game_view
                 .full_screen_request
                 .unwrap_or(playing && target)
+    }
+
+    /// The window covers the monitor: Play Full Screen, or an editor script asked for it
+    /// (`EditorWindow.fullScreen`; the editor's own interface stays then).
+    pub fn window_full_screen(&self) -> bool {
+        self.full_screen() || self.editor_scripts.control.full_screen
     }
 
     /// Enter or leave full screen now, in Edit mode or in the middle of Play, whatever the Play

@@ -72,13 +72,11 @@ pub fn view_pixels(view: egui::Rect, px: f32) -> [u32; 2] {
 
 /// This frame's input as scripts see it; `view` = the game image's screen rect (UI clicks
 /// use its pixels). With the cursor `locked` (`Cursor.lockState`), the mouse delta is the raw
-/// device motion, since the pointer itself no longer moves.
-pub fn capture(ctx: &egui::Context, view: egui::Rect, locked: bool) -> Input {
+/// device motion, since the pointer itself no longer moves. `px`: game pixels per point.
+pub fn capture(ctx: &egui::Context, view: egui::Rect, px: f32, locked: bool) -> Input {
     ctx.input(|i| {
         let mut input = Input::default();
         let ppp = i.pixels_per_point;
-        // Same pixel size the Game view renders at (Quality ▸ Render Scale included).
-        let px = ppp * misty_engine::quality::active().render_scale;
         let [w, h] = view_pixels(view, px);
         input.screen_size = glam::Vec2::new(w as f32, h as f32);
         input.mouse_position = i
