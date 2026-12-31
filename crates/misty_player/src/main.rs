@@ -28,6 +28,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod game;
 mod gfx;
 mod input;
+mod loading;
 mod screen;
 mod server;
 mod startup;
@@ -48,8 +49,9 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use game::Game;
-use gfx::Gfx;
+use gfx::{Gfx, Output};
 use input::InputState;
+use loading::{Loading, Turn};
 use misty_engine::input::Gamepads;
 
 /// Frames rendered before a `MISTY_SCREENSHOT` capture.
@@ -87,7 +89,8 @@ fn main() {
     if launch.info.development && launch.packed {
         startup::open_console();
     }
-    let game = Game::open_with(&root, &args.launch);
+    // The settings only: the scene loads behind the window (see [`loading`]).
+    let game = Game::open_settings(&root, &args.launch);
     let player = game
         .as_ref()
         .map(|g| g.player_settings())
@@ -117,6 +120,13 @@ fn main() {
         LogKind::Info,
         &format!("Playing {} ({source}) {}", root.display(), player.version),
     );
+    // Compiled shaders of earlier launches, in the player's own folder (the game's may be
+    // read-only).
+    let shader_cache = prefs_file
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|d| d.join("ShaderCache"));
+    misty_engine::load_queue::use_most_cores();
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
         Err(e) => {
@@ -144,6 +154,11 @@ fn main() {
         log,
         window: None,
         gfx: None,
+        loading: None,
+        launch: args.launch,
+        shader_cache,
+        shaders_saved: Instant::now(),
+        failed: false,
         input: InputState::default(),
         gamepads: Gamepads::default(),
         last: Instant::now(),
@@ -163,6 +178,10 @@ fn main() {
     if let Err(e) = event_loop.run_app(&mut app) {
         app.log.write(LogKind::Error, &e.to_string());
     }
+    if let Err(e) = misty_engine::render::save_pipeline_cache() {
+        app.log
+            .write(LogKind::Warning, &format!("shader cache: {e}"));
+    }
     // Quit or the window closed: scripts get OnDisable / OnDestroy before PlayerPrefs are saved.
     app.game.shutdown();
     for (kind, text) in app.game.take_logs() {
@@ -175,6 +194,9 @@ fn main() {
     if let Err(e) = misty_engine::profiler::capture::finish() {
         app.log
             .write(LogKind::Warning, &format!("profiler capture: {e}"));
+    }
+    if app.failed {
+        std::process::exit(1);
     }
 }
 
@@ -224,11 +246,20 @@ struct Player {
     player: PlayerSettings,
     window: Option<Arc<Window>>,
     gfx: Option<Gfx>,
+    /// The game is loading behind the splash screen.
+    loading: Option<Loading>,
+    launch: game::LaunchOptions,
+    /// Folder of the compiled shaders kept between launches.
+    shader_cache: Option<PathBuf>,
+    /// When new compiled shaders were last looked for.
+    shaders_saved: Instant,
+    /// The game could not start (exit code 1).
+    failed: bool,
     input: InputState,
     gamepads: Gamepads,
     last: Instant,
     frames: u64,
-    /// The splash screen shows until then.
+    /// The splash screen shows at least until then.
     splash_until: Option<Instant>,
     /// Unfocused and not Run In Background.
     paused: bool,
@@ -248,25 +279,70 @@ struct Player {
 }
 
 impl Player {
-    /// One game frame: update, render, present.
-    fn frame(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(until) = self.splash_until {
-            if Instant::now() < until {
-                if let Some(gfx) = self.gfx.as_mut() {
-                    gfx.draw_splash();
+    /// The game can't start: say why and quit with an error code.
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: &str) {
+        self.log.write(LogKind::Error, error);
+        self.loading = None;
+        self.failed = true;
+        event_loop.exit();
+    }
+
+    /// One turn of loading the game behind the splash screen.
+    fn load(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(loading) = self.loading.as_mut() else {
+            return;
+        };
+        let splash = self.splash_until.is_some_and(|t| Instant::now() < t);
+        let turn = loading.turn(&mut self.game, self.gfx.as_mut(), splash);
+        for (kind, text) in self.game.take_logs() {
+            self.log.write(kind, &text);
+        }
+        match turn {
+            Ok(Turn::Busy) => {}
+            Ok(Turn::Renderer(gfx)) => {
+                self.gfx = Some(*gfx);
+                self.sync_quality();
+                if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                    self.report_size(size.width, size.height);
                 }
-                return;
             }
-            self.splash_until = None;
-            self.last = Instant::now();
-            if let Some(gfx) = self.gfx.as_mut() {
-                gfx.set_splash(None, [0.0; 3]);
+            Ok(Turn::Done) => {
+                let seconds = loading.elapsed().as_secs_f32();
+                self.log
+                    .write(LogKind::Info, &format!("Loaded in {seconds:.1} s"));
+                self.loading = None;
+                // Keys pressed at the splash screen are not the game's.
+                self.input.frame();
+                self.last = Instant::now();
+            }
+            Err(e) => {
+                let e = format!("{}: {e}", self.game.product_name());
+                self.fail(event_loop, &e);
             }
         }
+    }
+
+    /// Keep shaders compiled while playing for the next launch (written on a thread, at most
+    /// every ten seconds and only when there are new ones).
+    fn save_shaders(&mut self) {
+        if self.shaders_saved.elapsed() < Duration::from_secs(10) {
+            return;
+        }
+        self.shaders_saved = Instant::now();
+        std::thread::spawn(|| {
+            if let Err(e) = misty_engine::render::save_pipeline_cache() {
+                eprintln!("shader cache: {e}");
+            }
+        });
+    }
+
+    /// One game frame: update, render, present.
+    fn frame(&mut self, event_loop: &ActiveEventLoop) {
         if self.paused {
             return;
         }
         self.sync_quality();
+        self.save_shaders();
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32();
         self.last = now;
@@ -441,6 +517,9 @@ impl Player {
             let [w, h] = gfx.target_size();
             self.input.screen_resized(w, h);
         } else {
+            if let Some(out) = self.loading.as_mut().and_then(Loading::output) {
+                out.resize(width, height);
+            }
             self.input.screen_resized(width, height);
         }
     }
@@ -467,39 +546,39 @@ impl ApplicationHandler for Player {
         if let Some((x, y)) = o.position {
             attrs = attrs.with_position(winit::dpi::PhysicalPosition::new(x, y));
         }
-        let window = match event_loop.create_window(attrs) {
+        // Hidden until there is something to see in it.
+        let window = match event_loop.create_window(attrs.with_visible(false)) {
             Ok(w) => Arc::new(w),
             Err(e) => {
-                self.log.write(LogKind::Error, &format!("window: {e}"));
-                event_loop.exit();
-                return;
+                return self.fail(event_loop, &format!("window: {e}"));
             }
         };
         screen::report_resolutions(&window);
-        match Gfx::new(window.clone(), self.player.vsync) {
-            Ok(gfx) => {
-                self.log
-                    .write(LogKind::Info, &format!("Renderer: {}", gfx.adapter_name));
-                self.gfx = Some(gfx);
-            }
-            Err(e) => {
-                self.log.write(LogKind::Error, &e);
-                event_loop.exit();
-                return;
-            }
-        }
-        self.sync_quality();
+        let mut output = match Output::new(window.clone(), self.player.vsync) {
+            Ok(out) => out,
+            Err(e) => return self.fail(event_loop, &e),
+        };
+        self.log.write(
+            LogKind::Info,
+            &format!("Renderer: {}", output.adapter_name()),
+        );
         let splash = &self.player.splash;
         if splash.enabled && splash.duration > 0.0 && self.screenshot.is_none() {
             let image = splash
                 .image
                 .as_ref()
                 .and_then(|rel| misty_engine::sprites::load_image(rel).ok());
-            if let Some(gfx) = self.gfx.as_mut() {
-                gfx.set_splash(image, splash.background);
-            }
+            output.set_splash(image, splash.background);
             self.splash_until = Some(Instant::now() + Duration::from_secs_f32(splash.duration));
         }
+        // Drawn before it shows: an empty window is white on Windows.
+        output.draw_splash();
+        window.set_visible(true);
+        self.loading = Some(Loading::new(
+            output,
+            self.launch.clone(),
+            self.shader_cache.as_deref(),
+        ));
         let size = window.inner_size();
         self.window = Some(window);
         self.report_size(size.width, size.height);
@@ -569,7 +648,9 @@ impl ApplicationHandler for Player {
                 if let Some(w) = &self.window {
                     misty_engine::ui::layout::set_screen_dpi(96.0 * w.scale_factor() as f32);
                 }
-                self.frame(event_loop)
+                if self.loading.is_none() {
+                    self.frame(event_loop)
+                }
             }
             _ => {}
         }
@@ -582,6 +663,14 @@ impl ApplicationHandler for Player {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.loading.is_some() {
+            // Also without focus: the game is ready when the player comes back to it.
+            self.load(event_loop);
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(8),
+            ));
+            return;
+        }
         let Some(w) = &self.window else { return };
         if self.paused {
             // Sleep until the window gets focus back.
@@ -590,7 +679,7 @@ impl ApplicationHandler for Player {
         }
         // Target Frame Rate (VSync off): wait for the next frame's slot.
         match self.player.frame_interval() {
-            Some(interval) if self.splash_until.is_none() => {
+            Some(interval) => {
                 let now = Instant::now();
                 let next = self.next_frame.unwrap_or(now);
                 if now >= next {
@@ -602,7 +691,7 @@ impl ApplicationHandler for Player {
                     self.next_frame.unwrap_or(now + interval),
                 ));
             }
-            _ => {
+            None => {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 w.request_redraw();
             }

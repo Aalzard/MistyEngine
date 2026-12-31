@@ -56,6 +56,16 @@ impl Game {
 
     /// Open the project at `root` and start what `options` ask for (build scene 0 by default).
     pub fn open_with(root: &Path, options: &LaunchOptions) -> Result<Self, String> {
+        let mut game = Self::open_settings(root, options)?;
+        game.read_first_scene(options)?;
+        game.start_first_scene(options);
+        Ok(game)
+    }
+
+    /// Open the project at `root` without its first scene: its settings say how the window
+    /// opens, before anything slow. Then [`Game::read_first_scene`] and
+    /// [`Game::start_first_scene`].
+    pub fn open_settings(root: &Path, options: &LaunchOptions) -> Result<Self, String> {
         let mut logs = Vec::new();
         // Textures and models are resolved against the project folder.
         misty_engine::assets::set_project_root(root);
@@ -71,7 +81,7 @@ impl Game {
         if options.scene.is_none() && build.enabled().next().is_none() {
             return Err("Build Settings has no scenes: add one in File ▸ Build Settings…".into());
         }
-        let mut game = Self {
+        let game = Self {
             root: root.to_path_buf(),
             time: Time::new(&settings.time),
             assets: AssetCache::open(root),
@@ -85,13 +95,46 @@ impl Game {
             draws: Default::default(),
             headless: options.headless,
         };
-        game.draws.get_mut().set_static_batching(true);
-        match &options.scene {
-            Some(rel) => game.load_path(rel, options.scene_file.as_deref())?,
-            None => game.load_scene(&SceneRef::Index(0))?,
-        }
+        game.draws.borrow_mut().set_static_batching(true);
+        Ok(game)
+    }
+
+    /// Read the first scene without starting it: no script has run and no sound plays, but
+    /// [`Game::view`] shows what it will need.
+    pub fn read_first_scene(&mut self, options: &LaunchOptions) -> Result<(), String> {
+        let rel = match &options.scene {
+            Some(rel) => rel.clone(),
+            None => self.build.resolve(&SceneRef::Index(0))?.0,
+        };
+        self.scene = self.read_scene(&rel, options.scene_file.as_deref())?;
+        self.set_scene_index(&rel);
+        Ok(())
+    }
+
+    /// The model files the scene's objects draw.
+    pub fn scene_models(&self) -> Vec<String> {
+        use misty_engine::scene::{MeshFilter, MeshRef, SkinnedMeshRenderer};
+        let mut out = std::collections::BTreeSet::new();
+        let mut add = |mesh: &Option<MeshRef>| {
+            if let Some((path, _)) = mesh.as_ref().and_then(MeshRef::split_asset) {
+                out.insert(path.to_owned());
+            }
+        };
+        let world = &self.scene.world;
+        world
+            .query::<&MeshFilter>()
+            .iter()
+            .for_each(|m| add(&m.mesh));
+        (world.query::<&SkinnedMeshRenderer>().iter()).for_each(|m| add(&m.mesh));
+        out.into_iter().collect()
+    }
+
+    /// Start the scene [`Game::read_first_scene`] read (`Awake`), and networking.
+    pub fn start_first_scene(&mut self, options: &LaunchOptions) {
+        let scene = std::mem::take(&mut self.scene);
+        self.start_scene(scene, None);
         if let Some(port) = options.port {
-            for m in game
+            for m in self
                 .scene
                 .world
                 .query_mut::<&mut misty_engine::network::NetworkManager>()
@@ -100,9 +143,8 @@ impl Game {
             }
         }
         if let Some(start) = &options.network {
-            game.start_network(start);
+            self.start_network(start);
         }
-        Ok(game)
     }
 
     pub fn product_name(&self) -> String {
@@ -166,11 +208,7 @@ impl Game {
             self.collect_logs();
             return result;
         }
-        let (mut scene, report) = Scene::load(&path)?;
-        scene.set_scene_path(0, rel);
-        for w in report.warnings {
-            self.logs.push((LogKind::Warning, format!("{rel}: {w}")));
-        }
+        let scene = self.read_scene(rel, file)?;
         // The old scene unloads: its scripts get OnDisable / OnDestroy.
         if let Some(rt) = self.runtime.as_mut() {
             rt.shutdown(&mut self.scene);
@@ -179,6 +217,34 @@ impl Game {
         let session = self.runtime.as_mut().map(|r| r.take_network());
         // Old scripts and bodies go before the new scene's Awake runs.
         self.runtime = None;
+        self.set_scene_index(rel);
+        self.start_scene(scene, session);
+        Ok(())
+    }
+
+    /// The project scene `rel` (read from `file` when given), not started.
+    fn read_scene(&mut self, rel: &str, file: Option<&Path>) -> Result<Scene, String> {
+        let path = file.map_or_else(|| self.root.join(rel), Path::to_path_buf);
+        let (mut scene, report) = Scene::load(&path)?;
+        scene.set_scene_path(0, rel);
+        for w in report.warnings {
+            self.logs.push((LogKind::Warning, format!("{rel}: {w}")));
+        }
+        Ok(scene)
+    }
+
+    fn set_scene_index(&mut self, rel: &str) {
+        if let Some(i) = self.build.enabled().position(|b| b.path == rel) {
+            self.scene_index = i;
+        }
+    }
+
+    /// Make `scene` the running one: physics, scripts (`Awake`), sound.
+    fn start_scene(
+        &mut self,
+        mut scene: Scene,
+        session: Option<misty_engine::network::NetSession>,
+    ) {
         let mut runtime = if self.headless {
             let audio = misty_engine::audio::Audio::new(self.root.clone(), None);
             Runtime::start_with_audio(&mut scene, self.root.clone(), &self.settings, audio)
@@ -188,13 +254,9 @@ impl Game {
         if let Some(s) = session {
             runtime.adopt_network(&mut scene, s);
         }
-        if let Some(i) = self.build.enabled().position(|b| b.path == rel) {
-            self.scene_index = i;
-        }
         self.scene = scene;
         self.runtime = Some(runtime);
         self.collect_logs();
-        Ok(())
     }
 
     /// Start networking (host, server or client) in the running scene.
@@ -648,6 +710,88 @@ return H
             .filter(|(k, _)| *k == LogKind::Error)
             .collect();
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    /// The first scene can be read without running it: the window shows its loading, and
+    /// neither scripts nor physics start before the game is shown.
+    #[test]
+    fn the_first_scene_is_read_before_it_starts() {
+        let _turn = one_game_at_a_time();
+        let root = project("staged");
+        let options = LaunchOptions::default();
+        let mut game = Game::open_settings(&root, &options).unwrap();
+        assert_eq!(game.product_name(), "Test Game");
+        game.read_first_scene(&options).unwrap();
+        assert_eq!(game.scene.name, "Menu");
+        assert_eq!(game.view().unwrap().meshes.len(), 1, "it can be drawn");
+        let cube = game.scene.find_by_name("Cube").unwrap();
+        let at = |g: &Game| g.scene.world_position(cube).y;
+        for _ in 0..5 {
+            game.frame(1.0 / 60.0, Input::default());
+        }
+        assert_eq!(at(&game), 10.0, "not running yet");
+        game.start_first_scene(&options);
+        for _ in 0..10 {
+            game.frame(1.0 / 60.0, Input::default());
+        }
+        assert!(at(&game) < 10.0, "falling");
+
+        let missing = LaunchOptions {
+            scene: Some("Assets/Scenes/Gone.scene".into()),
+            ..Default::default()
+        };
+        let mut game = Game::open_settings(&root, &missing).unwrap();
+        assert!(game.read_first_scene(&missing).is_err());
+    }
+
+    /// The build's texture index leads to the blocks without reading the source image: here
+    /// the packed one is only a PNG header.
+    #[test]
+    fn packed_textures_are_found_without_their_source() {
+        use misty_engine::sprites::{compress, import};
+        let _turn = one_game_at_a_time();
+        let root = project("texture_index");
+        let rel = "Assets/IndexedWall.png";
+        misty_engine::image::RgbaImage::from_fn(64, 32, |x, y| {
+            misty_engine::image::Rgba([(x * 4) as u8, (y * 4) as u8, 90, 255])
+        })
+        .save(root.join(rel))
+        .unwrap();
+        let baked = compress::bake(
+            &root,
+            rel,
+            import::current_platform(),
+            &Default::default(),
+            &[],
+        )
+        .unwrap();
+        assert!(!baked.index.is_empty());
+        let png = std::fs::read(root.join(rel)).unwrap();
+        let load = |tag: &str, index: bool| {
+            let data = root.join(tag);
+            let out = std::io::Cursor::new(Vec::new());
+            let mut w = misty_engine::pak::PakWriter::new(out, true).unwrap();
+            w.add(rel, &png[..33]).unwrap();
+            for key in &baked.entries {
+                w.add(key, &std::fs::read(root.join(key)).unwrap()).unwrap();
+            }
+            if index {
+                let text = serde_json::to_vec(&baked.index).unwrap();
+                w.add(compress::INDEX_FILE, &text).unwrap();
+            }
+            let pak = misty_engine::pak::Pak::from_reader(Box::new(w.finish().unwrap())).unwrap();
+            misty_engine::vfs::mount(&data, pak, std::time::SystemTime::UNIX_EPOCH);
+            misty_engine::assets::set_project_root(&data);
+            misty_engine::sprites::invalidate(rel);
+            let up = compress::texture_upload_cached(rel, compress::Use::Color, true);
+            misty_engine::vfs::unmount();
+            up
+        };
+        match load("with", true) {
+            Ok(compress::Upload::Compressed(c)) => assert_eq!((c.width, c.height), (64, 32)),
+            _ => panic!("the index didn't lead to the blocks"),
+        }
+        assert!(load("without", false).is_err(), "the source is broken");
     }
 
     #[test]

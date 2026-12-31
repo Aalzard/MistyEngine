@@ -566,6 +566,7 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
         }
     }
     let mut packed = std::collections::BTreeSet::new();
+    let mut index = compress::Index::new();
     let mut saved = 0u64;
     for (i, rel) in textures.iter().enumerate() {
         if i % 8 == 0 {
@@ -581,7 +582,7 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
         if let Some(o) = &texture_override {
             imp = o.apply(&imp, platform);
         }
-        let entries = match compress::bake_with(
+        let baked = match compress::bake_with(
             &req.project,
             rel,
             platform,
@@ -589,13 +590,14 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
             used,
             &imp,
         ) {
-            Ok(b) => b.entries,
+            Ok(b) => b,
             Err(e) => {
                 send(Msg::Warning(format!("texture compression of {rel}: {e}")));
                 continue;
             }
         };
-        for key in entries {
+        index.extend(baked.index);
+        for key in baked.entries {
             if !packed.insert(key.clone()) {
                 continue;
             }
@@ -613,6 +615,12 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
             let stored = pak.add_counted(&key, &bytes)?;
             report.add(&key, bytes.len() as u64, stored);
         }
+    }
+    // Which blocks belong to which texture, so the player doesn't hash every image to know.
+    if !index.is_empty() {
+        let text = serde_json::to_vec(&index)?;
+        let stored = pak.add_counted(compress::INDEX_FILE, &text)?;
+        report.add(compress::INDEX_FILE, text.len() as u64, stored);
     }
     // The textures the renderer makes from several images (tree maps and impostors, terrain
     // layer arrays, grass and flower atlases), keyed by their packed pixels.
@@ -1083,6 +1091,17 @@ mod tests {
             pak.finish().unwrap().into_inner(),
         )))
         .unwrap();
+        // The index names exactly the packed blocks.
+        let index: misty_engine::sprites::compress::Index = serde_json::from_slice(
+            &pak.read(misty_engine::sprites::compress::INDEX_FILE)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(index.len(), 2, "{index:?}");
+        for (name, key) in &index {
+            assert!(name.starts_with("Assets/Wall"), "{name}");
+            assert!(pak.contains(&format!("Library/TextureCache/{key}.mtc")));
+        }
         let mut formats: Vec<BcFormat> = pak
             .paths()
             .filter(|p| p.starts_with("Library/TextureCache/"))
