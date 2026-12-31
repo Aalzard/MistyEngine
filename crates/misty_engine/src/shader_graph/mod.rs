@@ -556,7 +556,7 @@ impl ShaderGraph {
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let text = crate::vfs::read_to_string(path).map_err(|e| e.to_string())?;
         Self::from_json(&text)
     }
 

@@ -1,6 +1,7 @@
 //! Process-wide cache of shader assets by project path, re-read when files change. A Shader
 //! Graph's entry also follows the Sub Graphs and Custom Function files it reads, and keeps the
-//! graph so each keyword variant is generated on first use.
+//! graph so each keyword variant is generated on first use. Files are read through
+//! [`crate::vfs`], so built games load them from their pak.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,14 +46,12 @@ fn next_generation() -> u64 {
 }
 
 fn mtime(rel: &str) -> Option<SystemTime> {
-    std::fs::metadata(assets::absolute(rel))
-        .and_then(|m| m.modified())
-        .ok()
+    crate::vfs::modified(&assets::absolute(rel))
 }
 
 /// [`mtime`] as the background file watch last saw it.
 fn cached_mtime(rel: &str) -> Option<SystemTime> {
-    crate::file_watch::cached_modified(&assets::absolute(rel))
+    crate::vfs::cached_modified(&assets::absolute(rel))
 }
 
 fn error(message: String) -> ShaderError {
@@ -76,7 +75,7 @@ fn entry(shader: Loaded, graph: Option<Arc<ShaderGraph>>, deps: Vec<String>, rel
 }
 
 fn read(rel: &str) -> Entry {
-    let text = match std::fs::read_to_string(assets::absolute(rel)) {
+    let text = match crate::vfs::read_to_string(assets::absolute(rel)) {
         Ok(t) => t,
         Err(e) => {
             return entry(

@@ -941,6 +941,115 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Custom shaders and Shader Graphs (with their Sub Graph and Custom Function file) load
+    /// from the packed build alone. They were packed but read from the disk, so every custom
+    /// material was magenta in built games.
+    #[test]
+    fn custom_shaders_and_shader_graphs_load_from_the_packed_build() {
+        use misty_engine::shader_asset;
+        use misty_engine::shader_graph::{
+            FunctionSource, KeywordKind, MASTER, NodeKind, PropertyType, ShaderGraph, Slot,
+            TargetMaterial, ValueType, master,
+        };
+        let root = project("shaders");
+        let w = |rel: &str, text: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let source = "// @shader unlit\n// @cull off\nfn fragment(input: SurfaceInput) -> vec4<f32> {\n    return vec4<f32>(0.2, 0.6, 0.0, 1.0);\n}\n";
+        w("Assets/Shaders/Green.shader", source);
+        w(
+            "Assets/Shaders/Tint.wgsl",
+            "struct TintOut { Out: vec3<f32>, };\nfn Tint(c: vec3<f32>) -> TintOut {\n    return TintOut(c * 0.25);\n}\n",
+        );
+        let mut sub = ShaderGraph::new_sub_graph();
+        sub.outputs = vec![Slot::new("Out", ValueType::Float)];
+        sub.add_property("Scale", PropertyType::Float);
+        sub.save(&root.join("Assets/Shaders/Value.shadersubgraph"))
+            .unwrap();
+        let mut graph = ShaderGraph::new(TargetMaterial::Lit);
+        let sub_node = graph.add_node(
+            NodeKind::SubGraph {
+                path: "Assets/Shaders/Value.shadersubgraph".into(),
+                inputs: Vec::new(),
+                outputs: vec![Slot::new("Out", ValueType::Float)],
+            },
+            [0.0; 2],
+        );
+        graph
+            .connect(sub_node, "Out", MASTER, master::SMOOTHNESS)
+            .unwrap();
+        let tint = graph.add_node(
+            NodeKind::CustomFunction {
+                function: "Tint".into(),
+                source: FunctionSource::File,
+                body: String::new(),
+                file: "Assets/Shaders/Tint.wgsl".into(),
+                inputs: vec![Slot::new("Color", ValueType::Vec3)],
+                outputs: vec![Slot::new("Out", ValueType::Vec3)],
+            },
+            [0.0; 2],
+        );
+        let keyword = graph.add_keyword("Tinted", KeywordKind::Boolean);
+        let switch = graph.add_node(NodeKind::Keyword { name: keyword }, [0.0; 2]);
+        graph.connect(tint, "Out", switch, "On").unwrap();
+        graph
+            .connect(switch, "Out", MASTER, master::BASE_COLOR)
+            .unwrap();
+        graph
+            .save(&root.join("Assets/Shaders/Rock.shadergraph"))
+            .unwrap();
+        w(
+            "Assets/Green.mat",
+            r#"{ "shader": "Assets/Shaders/Green.shader" }"#,
+        );
+        w(
+            "Assets/Rock.mat",
+            r#"{ "shader": "Assets/Shaders/Rock.shadergraph" }"#,
+        );
+        w(
+            "Assets/Scenes/A.scene",
+            r#"{ "a": "Assets/Green.mat", "b": "Assets/Rock.mat" }"#,
+        );
+
+        let mut req = request(&root, BuildTarget::LinuxX64);
+        req.build.create_zip = false;
+        req.build.steam_app_id.clear();
+        let _ = std::fs::remove_dir_all(&req.out);
+        let player = root.join("player.bin");
+        std::fs::write(&player, "exe").unwrap();
+        package(&req, &player, &mut |_| {}).unwrap();
+        // Only the build is left: nothing to read loose.
+        std::fs::remove_dir_all(&root).unwrap();
+        let data = req.out.join("My_ Game_Data");
+        assert!(!data.join("Assets").exists(), "no loose assets");
+        let pak = Pak::open(&data.join(PAK_FILE)).unwrap();
+        // Mounted like a bundle: the main mount is process-wide and other tests run beside it.
+        let mount = misty_engine::vfs::mount_bundle(&data, pak);
+        let path = |rel: &str| data.join(rel).to_string_lossy().replace('\\', "/");
+
+        let green = path("Assets/Shaders/Green.shader");
+        let shader = shader_asset::load(&green).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(shader.source, source);
+        let rock = path("Assets/Shaders/Rock.shadergraph");
+        let shader = shader_asset::load(&rock).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!shader.source.contains("fn Tint("), "{}", shader.source);
+        let on =
+            shader_asset::load_variant(&rock, "_TINTED_ON=1").unwrap_or_else(|e| panic!("{e}"));
+        assert!(on.source.contains("fn Tint("), "{}", on.source);
+        // Packed files never change: nothing reloads while the game runs.
+        let changed = shader_asset::poll_changes();
+        assert!(!changed.contains(&green) && !changed.contains(&rock));
+        // A shader the build doesn't have says so.
+        let gone = path("Assets/Shaders/Gone.shader");
+        let e = shader_asset::load(&gone).unwrap_err();
+        assert!(e.message.contains("could not read the shader"), "{e}");
+
+        misty_engine::vfs::unmount_bundle(mount);
+        std::fs::remove_dir_all(&req.out).ok();
+    }
+
     #[test]
     fn lays_out_exe_data_pak_steam_and_zip() {
         let root = project("layout");

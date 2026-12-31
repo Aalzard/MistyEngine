@@ -371,9 +371,23 @@ impl Gfx {
         self.renderer.memory()
     }
 
-    /// Texture problems found while drawing the UI.
+    /// Texture and decal problems found while drawing the scene and the UI.
     pub fn take_warnings(&mut self) -> Vec<String> {
-        self.ui.take_warnings()
+        let mut warnings = self.renderer.take_warnings();
+        warnings.extend(self.ui.take_warnings());
+        warnings
+    }
+
+    /// Custom shaders and Shader Graphs that failed to load or compile (they draw magenta).
+    pub fn take_shader_errors(&mut self) -> Vec<String> {
+        let mut errors = self.renderer.take_shader_errors();
+        errors.extend(
+            misty_engine::load_queue::shaders()
+                .take_errors()
+                .into_iter()
+                .map(|e| format!("Shader compile failed: {e}")),
+        );
+        errors
     }
 
     /// One frame of Realtime reflection probe captures (before the view gathers its probes).
