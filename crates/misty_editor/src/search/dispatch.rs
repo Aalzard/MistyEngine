@@ -150,7 +150,7 @@ pub fn run(s: &mut EditorState, hit: &Hit, cmd: Command) -> After {
             crate::prefabs::select_asset(s, rel);
             s.push(Action::FocusTab(Tab::Project));
         }
-        (Target::Menu(r), _) => super::menu_items::run(s, r),
+        (Target::Menu(r), _) => s.push(r.action()),
         (Target::Settings(page), _) => page.open(s),
         (Target::Doc(file), _) => super::pages::open_doc(s, file),
         (Target::Calc(v), _) => s.os_clipboard_out = Some(v.clone()),

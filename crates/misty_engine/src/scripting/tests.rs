@@ -1022,6 +1022,9 @@ return Goals
     crate::achievements::set_backend(Box::new(crate::achievements::LocalAchievements::open(
         &file,
     )));
+    let _defines = crate::build_profile::DEFINES_TEST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     crate::build_profile::set_active_defines(vec!["DEMO".into()]);
     let mut scene = Scene::default();
     let e = scene.spawn("Goals", None);

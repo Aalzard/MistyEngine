@@ -254,3 +254,57 @@ public class T : MonoBehaviour
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `Application.SendToEditor` from C#: every kind of value, and text that needs escapes.
+#[test]
+fn csharp_sends_messages_to_the_editor() {
+    if no_dotnet() {
+        return;
+    }
+    let cs = r#"
+using Misty;
+public class T : MonoBehaviour
+{
+    void Start()
+    {
+        Application.SendToEditor("say \"hi\"", 3, 2.5f, true, null, "a\\b\n\u00e9\U0001F600", new Vector3(1, 2, 3), new Color(1, 0, 0.5f, 1));
+        Application.SendToEditor("empty");
+        try { Application.SendToEditor("bad", gameObject); }
+        catch (System.ArgumentException) { Debug.Log("refused"); }
+    }
+}
+"#;
+    // As the editor does at Play.
+    let _defines = crate::build_profile::DEFINES_TEST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::build_profile::set_active_defines(vec!["MISTY_EDITOR".into()]);
+    let root = project("to_editor", cs);
+    let _root = crate::assets::scoped_root(&root);
+    let mut scene = Scene::new("t");
+    let e = scene.spawn("S", None);
+    scene.add(e, script());
+    let (audio, _) = Audio::null(root.clone());
+    let mut rt =
+        Runtime::start_with_audio(&mut scene, root.clone(), &ProjectSettings::default(), audio);
+    let mut time = Time::default();
+    time.advance(1.0 / 60.0);
+    rt.update(&mut scene, &time, Input::default());
+    let logs = rt.take_logs();
+    let sent = rt.take_editor_messages();
+    rt.shutdown(&mut scene);
+    crate::build_profile::set_active_defines(Vec::new());
+    assert!(logs.iter().any(|(_, t)| t == "refused"), "{logs:?}");
+    assert_eq!(sent.len(), 2, "{logs:?}");
+    assert_eq!(sent[0].name, "say \"hi\"");
+    assert_eq!(
+        serde_json::Value::Array(sent[0].values.clone()),
+        serde_json::json!([
+            3, 2.5, true, null, "a\\b\né😀",
+            {"type": "Vector3", "x": 1, "y": 2, "z": 3},
+            {"type": "Color", "r": 1, "g": 0, "b": 0.5, "a": 1}
+        ])
+    );
+    assert!(sent[1].name == "empty" && sent[1].values.is_empty());
+    let _ = std::fs::remove_dir_all(root);
+}

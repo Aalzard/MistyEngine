@@ -269,6 +269,10 @@ fn add_paths(list: &mut Vec<BuildScene>, paths: &[String]) -> bool {
 /// Draw the window if it is open, and follow a running build either way.
 pub fn show(ctx: &egui::Context, s: &mut EditorState) {
     poll(ctx, s);
+    // A running build goes on; its window waits until the full screen game stops.
+    if s.full_screen() {
+        return;
+    }
     let mut open = s.build_window.open;
     egui::Window::new("Build Profiles")
         .open(&mut open)

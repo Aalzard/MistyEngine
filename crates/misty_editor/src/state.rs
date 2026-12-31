@@ -261,6 +261,9 @@ pub struct GameViewSettings {
     pub aspect: usize,
     pub scale: f32,
     pub play_mode_target: usize,
+    /// Full screen asked for by hand ([`EditorState::set_full_screen`]); `None` = as
+    /// `play_mode_target` says. Stop clears it.
+    pub full_screen_request: Option<bool>,
     pub mute: bool,
     pub stats: bool,
     /// Frame times and hitches shown by the Stats overlay (kept while it is on).
@@ -269,6 +272,28 @@ pub struct GameViewSettings {
     /// The VSync preference as saved (`None` = not read yet); the window's present mode
     /// follows it (`app::apply_vsync`).
     pub vsync: Option<bool>,
+    /// The game renders at this size whatever the panel's (`GameView.SetResolution`).
+    pub fixed: Option<[u32; 2]>,
+    /// In place of the Quality level's Render Scale (`GameView.renderScale`).
+    pub render_scale: Option<f32>,
+    /// The game image was drawn in the last frame (its panel is in front).
+    pub drawn: bool,
+}
+
+impl GameViewSettings {
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
+            .unwrap_or_else(|| misty_engine::quality::active().render_scale)
+    }
+
+    /// Game pixels per point of the game image `view`.
+    pub fn pixels_per_point(&self, ppp: f32, view: egui::Rect) -> f32 {
+        let shown = match self.fixed {
+            Some([w, _]) if view.is_positive() => w as f32 / view.width(),
+            _ => ppp,
+        };
+        shown * self.render_scale()
+    }
 }
 
 pub struct EditorState {
@@ -558,11 +583,15 @@ impl EditorState {
                 aspect: 0,
                 scale: 1.0,
                 play_mode_target: 0,
+                full_screen_request: None,
                 mute: false,
                 stats: false,
                 frame_history: Default::default(),
                 gizmos: false,
                 vsync: None,
+                fixed: None,
+                render_scale: None,
+                drawn: false,
             },
             profiler: Default::default(),
             frame_debugger: Default::default(),
@@ -585,6 +614,38 @@ impl EditorState {
         crate::project_settings::load(&mut s);
         crate::build_settings::load(&mut s);
         s
+    }
+
+    /// The window covers the monitor and shows only the game (see `full_screen`): Play Full
+    /// Screen while the game runs, or [`Self::set_full_screen`]. Paused, the editor is back.
+    pub fn full_screen(&self) -> bool {
+        let playing = self.play == PlayState::Playing;
+        let target = self.game_view.play_mode_target == crate::panels::game::PLAY_FULL_SCREEN;
+        self.play != PlayState::Paused
+            && self
+                .game_view
+                .full_screen_request
+                .unwrap_or(playing && target)
+    }
+
+    /// The window covers the monitor: Play Full Screen, or an editor script asked for it
+    /// (`EditorWindow.fullScreen`; the editor's own interface stays then).
+    pub fn window_full_screen(&self) -> bool {
+        self.full_screen() || self.editor_scripts.control.full_screen
+    }
+
+    /// Enter or leave full screen now, in Edit mode or in the middle of Play, whatever the Play
+    /// menu says. The window follows on the next frame; Stop goes back to the editor.
+    pub fn set_full_screen(&mut self, on: bool) {
+        self.game_view.full_screen_request = Some(on);
+    }
+
+    /// Leave Play mode at the end of the frame, however many ask for it (two would start it
+    /// again: the action is a toggle).
+    pub fn push_stop(&mut self) {
+        if !self.actions.iter().any(|a| matches!(a, Action::TogglePlay)) {
+            self.push(Action::TogglePlay);
+        }
     }
 
     pub fn push(&mut self, action: Action) {

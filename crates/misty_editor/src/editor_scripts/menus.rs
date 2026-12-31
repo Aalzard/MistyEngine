@@ -176,10 +176,23 @@ pub fn run(state: &mut EditorState, path: &str) -> bool {
     if !valid(state, path) {
         return true;
     }
-    if let Some(Err(e)) = super::call(state, super::CALL_BUDGET, |_| run.call::<()>(())) {
+    let menu = state.editor_scripts.menus.iter().find(|m| m.path == path);
+    let file = menu.map(|m| m.file.clone());
+    state.editor_scripts.control.user_gesture = true;
+    let result = super::call(state, super::CALL_BUDGET, |lua| {
+        super::api::set_current_file(lua, file.as_deref().unwrap_or(""));
+        let r = run.call::<()>(());
+        super::api::set_current_file(lua, "");
+        r
+    });
+    state.editor_scripts.control.user_gesture = false;
+    if let Some(Err(e)) = result {
         state
             .console
             .log(crate::console::LogLevel::Error, super::describe(&e));
+        if let Some(file) = file {
+            super::control::release(state, &file);
+        }
     }
     true
 }

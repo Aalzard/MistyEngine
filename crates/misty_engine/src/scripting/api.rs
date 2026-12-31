@@ -1304,6 +1304,8 @@ pub fn register(lua: &Lua) -> Result<()> {
         "Quit",
         lua.create_function(|lua, ()| with_world(lua, |w| w.requests.push(Request::Quit)))?,
     )?;
+    // Named messages to the editor's own scripts (nothing in a built game).
+    super::editor_link::register(lua, &app)?;
     // Scripting defines of the Build Profile (`Application.HasDefine("DEMO")`).
     app.set(
         "HasDefine",

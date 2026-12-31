@@ -61,7 +61,9 @@ pub(crate) fn with_ui<R>(lua: &Lua, f: impl FnOnce(&mut Ui) -> R) -> Result<R> {
         .app_data_ref::<GuiStack>()
         .and_then(|s| s.uis.last().copied())
         .ok_or_else(|| {
-            mlua::Error::runtime("GUI functions only work inside OnGUI or OnInspectorGUI")
+            mlua::Error::runtime(
+                "GUI functions only work inside OnGUI, OnInspectorGUI or an Overlay function",
+            )
         })?;
     Ok(f(unsafe { &mut *p }))
 }
@@ -100,8 +102,72 @@ fn row<R>(ui: &mut Ui, label: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
+/// A point `x`, `y` from the top left of the area being drawn.
+fn at(ui: &Ui, x: f32, y: f32) -> egui::Pos2 {
+    ui.max_rect().min + vec2(x, y)
+}
+
+fn color_of(v: &Value, default: Color32) -> Color32 {
+    let Value::UserData(ud) = v else {
+        return default;
+    };
+    ud.borrow::<LColor>().map_or(default, |c| {
+        let [r, g, b, a] = c.0.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
+        Color32::from_rgba_unmultiplied(r, g, b, a)
+    })
+}
+
 pub fn register(lua: &Lua) -> Result<()> {
     let gui = lua.create_table()?;
+    // Placed by hand, for overlays: points from the top left of the view.
+    gui.set(
+        "Rect",
+        lua.create_function(|lua, (x, y, w, h, color): (f32, f32, f32, f32, Value)| {
+            let color = color_of(&color, Color32::WHITE);
+            with_ui(lua, |ui| {
+                let rect = egui::Rect::from_min_size(at(ui, x, y), vec2(w, h));
+                ui.painter().rect_filled(rect, 0.0, color);
+            })
+        })?,
+    )?;
+    gui.set(
+        "Line",
+        lua.create_function(
+            |lua, (x1, y1, x2, y2, color, width): (f32, f32, f32, f32, Value, Option<f32>)| {
+                let stroke = (width.unwrap_or(1.0), color_of(&color, Color32::WHITE));
+                with_ui(lua, |ui| {
+                    ui.painter()
+                        .line_segment([at(ui, x1, y1), at(ui, x2, y2)], stroke);
+                })
+            },
+        )?,
+    )?;
+    gui.set(
+        "Text",
+        lua.create_function(
+            |lua, (x, y, text, size, color): (f32, f32, String, Option<f32>, Value)| {
+                let font = egui::FontId::proportional(size.unwrap_or(14.0).clamp(1.0, 400.0));
+                let color = color_of(&color, Color32::WHITE);
+                with_ui(lua, |ui| {
+                    let text = crate::i18n::display(&text);
+                    ui.painter()
+                        .text(at(ui, x, y), egui::Align2::LEFT_TOP, text, font, color);
+                })
+            },
+        )?,
+    )?;
+    gui.set(
+        "Area",
+        lua.create_function(|lua, (x, y, w, h, body): (f32, f32, f32, f32, Function)| {
+            with_ui(lua, |ui| {
+                let rect = egui::Rect::from_min_size(at(ui, x, y), vec2(w.max(0.0), h.max(0.0)));
+                let builder = egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(Layout::top_down(Align::Min));
+                ui.scope_builder(builder, |ui| nested(lua, ui, &body)).inner
+            })?
+        })?,
+    )?;
     gui.set(
         "Label",
         lua.create_function(|lua, text: String| {

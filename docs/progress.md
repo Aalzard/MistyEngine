@@ -116,7 +116,8 @@
 
 ### Done
 - Play (Ctrl+P / ▶): snapshot of scene + selection + undo history; editor tint (blue tab strip, highlighted ▶);
-  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused).
+  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused),
+  or covers the monitor with only the game (Play Full Screen; Pause and Stop show the editor again).
 - Stop: everything changed during Play is reverted; edit-mode undo history comes back.
 - Pause (Ctrl+Shift+P): freezes time; can be armed before Play to start paused. Step (Ctrl+Alt+P): one frame.
 - Console: Clear on Play, Error Pause.
@@ -6828,3 +6829,21 @@ From tester issues #30, #31 and #32.
 - Tests: `csharp_assets_tests.rs` (both C# APIs, raycast to a material, null sound device),
   `console_file_tests.rs` (export, uncut lines, dropped lines, errors written through,
   previous log, size limit, unwritable folder).
+
+## Editor scripts control the editor (branch claude/project-thread-zbockr, on top of Play Full Screen)
+
+- New Lua tables for files in an `Editor` folder: `EditorWindow`, `EditorPanels`, `GameView`, `EditorCursor`,
+  `PlayMode`, `Shortcut`, `EditorCommands`, `ProjectSettings`, `EditorQuality`, `EditorPreferences`, `Overlay`,
+  `Editor.On/Off/OnMessage`, and placed drawing in `GUI` (`Rect`, `Line`, `Text`, `Area`). Reference:
+  `docs/scripting.md`, "Controlling the editor". Code: `editor_scripts/control.rs`, `control_api.rs`,
+  `settings_api.rs`.
+- Game side: `Application.SendToEditor(name, values…)` in Lua and C#; `Screen.SetResolution` and
+  `Screen.fullScreen` reach the `ScreenRequest` event (`scripting/editor_link.rs`).
+- **Cursor fix**: a cursor the game hides stayed visible, because egui-winit shows it again when the icon
+  changes. The icon is now `None` at the end of every frame while hidden, and a lock the system dropped is
+  taken again (`cursor.rs`; on Windows from `GetClipCursor` / `GetCursorInfo`).
+- Safety: a failing script is switched off and what it changed goes back; Esc frees the mouse; Stop restores
+  window, layout and cursor; Start without editor scripts (Hub ⋯ menu, `--no-editor-scripts`, Ctrl+Shift+F12).
+- Every menu item is a command with a path, so the menu bar, shortcuts, Ctrl+K and scripts share one list.
+- Samples: `docs/samples/editor/FullScreenGame.lua`, `HiddenMouse.lua`. Checked in a real window on Linux
+  (X11, 10 s of fast mouse movement); **not checked on Windows**.

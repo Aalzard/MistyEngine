@@ -64,16 +64,21 @@ pub fn key_name(key: Key) -> String {
     }
 }
 
+/// The game image's size in pixels: `view` at `px` pixels per point. Rounding errors of the UI
+/// scale don't cost a pixel (a 1920 wide window at scale 1.1 is 1920 pixels, not 1919).
+pub fn view_pixels(view: egui::Rect, px: f32) -> [u32; 2] {
+    [view.width(), view.height()].map(|v| (v * px + 0.01) as u32)
+}
+
 /// This frame's input as scripts see it; `view` = the game image's screen rect (UI clicks
 /// use its pixels). With the cursor `locked` (`Cursor.lockState`), the mouse delta is the raw
-/// device motion, since the pointer itself no longer moves.
-pub fn capture(ctx: &egui::Context, view: egui::Rect, locked: bool) -> Input {
+/// device motion, since the pointer itself no longer moves. `px`: game pixels per point.
+pub fn capture(ctx: &egui::Context, view: egui::Rect, px: f32, locked: bool) -> Input {
     ctx.input(|i| {
         let mut input = Input::default();
         let ppp = i.pixels_per_point;
-        // Same pixel size the Game view renders at (Quality ▸ Render Scale included).
-        let px = ppp * misty_engine::quality::active().render_scale;
-        input.screen_size = (glam::Vec2::new(view.width(), view.height()) * px).floor();
+        let [w, h] = view_pixels(view, px);
+        input.screen_size = glam::Vec2::new(w as f32, h as f32);
         input.mouse_position = i
             .pointer
             .hover_pos()
@@ -157,6 +162,17 @@ pub fn capture(ctx: &egui::Context, view: egui::Rect, locked: bool) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_pixels_match_the_window_at_every_ui_scale() {
+        for scale in [1.0, 1.1, 1.25, 1.3, 1.5, 1.75, 2.0_f32] {
+            for [w, h] in [[1920u32, 1080], [2560, 1440], [3840, 2160]] {
+                let size = egui::vec2(w as f32 / scale, h as f32 / scale);
+                let view = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                assert_eq!(view_pixels(view, scale), [w, h], "scale {scale}");
+            }
+        }
+    }
 
     #[test]
     fn familiar_key_names() {

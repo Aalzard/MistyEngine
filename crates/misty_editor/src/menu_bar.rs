@@ -10,6 +10,7 @@ use crate::actions::{Action, Create};
 use crate::i18n::{self, tr};
 use crate::layout::{BuiltinLayout, Tab};
 use crate::layouts::LayoutRef;
+use crate::search::menu_items::{Make, MenuRun};
 use crate::state::EditorState;
 use crate::tutorials::targets;
 
@@ -93,6 +94,17 @@ pub fn sub(ui: &mut Ui, label: &str, f: impl FnOnce(&mut Ui)) {
         ui.menu_button(tr(label), content).response.rect
     };
     targets::header(ui, label, rect);
+}
+
+/// Queue a menu item that has no [`Action`] of its own.
+fn push(ui: &Ui, s: &mut EditorState, run: MenuRun) {
+    s.push(run.action());
+    ui.close();
+}
+
+/// Queue an Object menu item with a tool of its own.
+fn make(ui: &Ui, s: &mut EditorState, what: Make, parent: Option<Entity>) {
+    push(ui, s, MenuRun::Make { what, parent });
 }
 
 /// Entry that only logs "not implemented yet" for now.
@@ -290,8 +302,7 @@ fn edit_menu(ui: &mut Ui, s: &mut EditorState) {
     );
     let prefs = ui.add(entry_button("Preferences...", ""));
     if prefs.clicked() {
-        s.code_editor.ui.prefs_open = true;
-        ui.close();
+        push(ui, s, MenuRun::Preferences);
     }
     todo(ui, s, "Shortcuts...", "");
 }
@@ -311,8 +322,7 @@ fn assets_menu(ui: &mut Ui, s: &mut EditorState) {
             Action::ShowInExplorer(path.clone()),
         );
         if ui.button(tr!("Rename")).clicked() {
-            s.project.start_rename(path.clone());
-            ui.close();
+            push(ui, s, MenuRun::RenameAsset);
         }
         item(
             ui,
@@ -322,16 +332,13 @@ fn assets_menu(ui: &mut Ui, s: &mut EditorState) {
             Action::DuplicateAsset(path.clone()),
         );
         if ui.button(tr!("Delete")).clicked() {
-            s.project.confirm_delete = Some(path);
-            ui.close();
+            push(ui, s, MenuRun::DeleteAsset);
         }
     });
     ui.separator();
     todo(ui, s, "Import New Asset...", "");
     if ui.add(entry_button("Refresh", "Ctrl+R")).clicked() {
-        s.refresh_assets();
-        s.console.info("Asset database refreshed.");
-        ui.close();
+        push(ui, s, MenuRun::RefreshAssets);
     }
 }
 
@@ -354,22 +361,19 @@ pub fn create_menu_items(ui: &mut Ui, s: &mut EditorState, parent: Option<Entity
                 let b = ui.button(t.label()).on_hover_text(t.description());
                 targets::header(ui, t.label(), b.rect);
                 if b.clicked() {
-                    crate::panels::world_builder::templates::create_world(s, t, parent, true);
-                    ui.close();
+                    make(ui, s, Make::World(t), parent);
                 }
             }
         });
         if ui.button(tr!("Mesh Builder Shape…")).clicked() {
-            crate::mesh_builder::open_new_shape(s);
-            ui.close();
+            make(ui, s, Make::MeshShape, parent);
         }
         let ragdoll = ui.button(tr!("Ragdoll…")).on_hover_text(tr!(
             "Colliders, rigidbodies and joints on a character's bones"
         ));
         targets::header(ui, "Ragdoll…", ragdoll.rect);
         if ragdoll.clicked() {
-            crate::ragdoll_wizard::open(s, parent);
-            ui.close();
+            make(ui, s, Make::Ragdoll, parent);
         }
     });
     // Player ▸ HeadBobVertical ▸ HeadBobHorizontal ▸ Camera with the controller scripts.
@@ -378,8 +382,7 @@ pub fn create_menu_items(ui: &mut Ui, s: &mut EditorState, parent: Option<Entity
     ));
     targets::header(ui, crate::fps_player::NAME, fps.rect);
     if fps.clicked() {
-        crate::fps_player::create(s, parent);
-        ui.close();
+        make(ui, s, Make::FirstPersonPlayer, parent);
     }
     sub(ui, "2D Object", |ui| {
         item(ui, s, "Sprite", "", create(Create::Sprite(None)));
@@ -395,8 +398,7 @@ pub fn create_menu_items(ui: &mut Ui, s: &mut EditorState, parent: Option<Entity
                     misty_engine::tilemap::GridLayout::Isometric => tr!("Isometric"),
                 };
                 if ui.button(label).clicked() {
-                    crate::tile_palette::create_tilemap(s, parent, layout);
-                    ui.close();
+                    make(ui, s, Make::Tilemap(layout), parent);
                 }
             }
         });
@@ -414,22 +416,18 @@ pub fn create_menu_items(ui: &mut Ui, s: &mut EditorState, parent: Option<Entity
         for kind in misty_engine::light2d::Light2DType::ALL {
             let label = tr!("{kind} Light 2D", kind = tr(kind.label()));
             if ui.button(label).clicked() {
-                crate::tile_palette::create_light_2d(s, parent, kind);
-                ui.close();
+                make(ui, s, Make::Light2D(kind), parent);
             }
         }
         ui.separator();
         if ui.button(tr!("Reflection Probe")).clicked() {
-            crate::probe_tools::create_probe(s, parent);
-            ui.close();
+            make(ui, s, Make::ReflectionProbe, parent);
         }
         if ui.button(tr!("Generate Reflection Probes")).clicked() {
-            crate::probe_tools::generate(s);
-            ui.close();
+            push(ui, s, MenuRun::GenerateProbes);
         }
         if ui.button(tr!("Light Probe Group")).clicked() {
-            crate::light_probe_tools::create_group(s, parent);
-            ui.close();
+            make(ui, s, Make::LightProbeGroup, parent);
         }
     });
     sub(ui, "Audio", |ui| {
@@ -522,6 +520,13 @@ fn gameobject_menu(ui: &mut Ui, s: &mut EditorState) {
 
 fn tools_menu(ui: &mut Ui, s: &mut EditorState) {
     use crate::vgeo_convert::{Command, Scope};
+    // The way back from a script that makes the editor unusable.
+    let scripts = match s.editor_scripts.enabled {
+        true => "✔ Editor Scripts",
+        false => "Editor Scripts",
+    };
+    let toggle = MenuRun::ToggleEditorScripts.action();
+    item(ui, s, scripts, "Ctrl+Shift+F12", toggle);
     sub(ui, "Rendering", |ui| {
         for scope in [Scope::Scene, Scope::Project] {
             let action = Action::VirtualGeometry(Command::ConvertDialog(scope));
@@ -608,12 +613,10 @@ fn window_menu(ui: &mut Ui, s: &mut EditorState) {
         }
         ui.separator();
         if ui.button(tr!("Save Data")).clicked() {
-            crate::saveloc::save_data::open(s);
-            ui.close();
+            push(ui, s, MenuRun::SaveData);
         }
         if ui.button(tr!("Localization Tables")).clicked() {
-            crate::saveloc::tables::open_window(s);
-            ui.close();
+            push(ui, s, MenuRun::LocalizationTables);
         }
     });
     sub(ui, "Animation", |ui| {
@@ -687,10 +690,7 @@ fn window_menu(ui: &mut Ui, s: &mut EditorState) {
     let vcs = ui.button(tr!("Version Control…"));
     targets::header(ui, "Version Control…", vcs.rect);
     if vcs.clicked() {
-        s.vcs.window.open = true;
-        let root = s.project.root.clone();
-        s.vcs.refresh_now(&root);
-        ui.close();
+        push(ui, s, MenuRun::VersionControl);
     }
     item(
         ui,
@@ -722,8 +722,7 @@ pub fn layouts_menu(ui: &mut Ui, s: &mut EditorState) {
     }
     ui.separator();
     if ui.button(tr!("Save Layout...")).clicked() {
-        s.layouts.save_prompt = Some(String::new());
-        ui.close();
+        push(ui, s, MenuRun::SaveLayoutAs);
     }
     ui.add_enabled_ui(!names.is_empty(), |ui| {
         sub(ui, "Delete Layout", |ui| {
@@ -741,7 +740,7 @@ fn help_menu(ui: &mut Ui, s: &mut EditorState) {
     ));
     targets::header(ui, "User Guide", guide.rect);
     if guide.clicked() {
-        crate::panels::guide::open(s);
+        s.push(Action::FocusTab(Tab::Guide));
         ui.close();
     }
     let tour = ui
@@ -749,23 +748,19 @@ fn help_menu(ui: &mut Ui, s: &mut EditorState) {
         .on_hover_text(tr!("A two-minute tour of the editor's main areas"));
     targets::header(ui, "Layout Tour", tour.rect);
     if tour.clicked() {
-        crate::tutorials::start(s, crate::tutorials::LAYOUT_TOUR);
-        ui.close();
+        push(ui, s, MenuRun::LayoutTour);
     }
     let tutorials = ui.button(tr!("Tutorials..."));
     targets::header(ui, "Tutorials...", tutorials.rect);
     if tutorials.clicked() {
-        s.tutorials.window_open = true;
-        ui.close();
+        push(ui, s, MenuRun::Tutorials);
     }
     ui.separator();
     if ui.button(tr!("About Misty Engine")).clicked() {
-        s.about_open = true;
-        ui.close();
+        push(ui, s, MenuRun::About);
     }
     if ui.button(tr!("Check for Updates…")).clicked() {
-        s.updater.check_now();
-        ui.close();
+        push(ui, s, MenuRun::CheckForUpdates);
     }
     todo(ui, s, "Manual", "");
     let reference = ui.button(tr!("Scripting Reference")).on_hover_text(tr!(
@@ -773,8 +768,7 @@ fn help_menu(ui: &mut Ui, s: &mut EditorState) {
     ));
     targets::header(ui, "Scripting Reference", reference.rect);
     if reference.clicked() {
-        crate::api_docs::open_reference(s);
-        ui.close();
+        push(ui, s, MenuRun::ScriptingReference);
     }
     crate::live_reload::dev_build::menu(ui, s);
 }

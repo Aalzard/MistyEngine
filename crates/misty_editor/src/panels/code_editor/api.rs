@@ -30,6 +30,18 @@ const TABLE: &str = r#"
 |Weather||Rain, snow, wet surfaces and lightning (events: OnLightning, OnThunder, OnWeatherChanged)
 |Accessibility||UI text scale and colour-blind filter (for options menus)
 |Recorder||Record videos, GIFs and image sequences (in the editor, with the Recorder package)
+|EditorWindow||Editor scripts: the editor's window and its bars
+|EditorPanels||Editor scripts: open, close, focus and maximize panels, save and restore the layout
+|GameView||Editor scripts: the Scene Viewer's focus, resolution, render scale and play target
+|EditorCursor||Editor scripts: hide, show, lock and free the mouse cursor
+|PlayMode||Editor scripts: start, stop, pause and step
+|Shortcut||Editor scripts: register keys, switch built-in shortcuts off
+|EditorCommands||Editor scripts: run, extend or replace any menu item
+|ProjectSettings||Editor scripts: read and write the Project Settings
+|EditorQuality||Editor scripts: read and write the Quality levels
+|EditorPreferences||Editor scripts: read and write the editor's Preferences
+|Overlay||Editor scripts: draw over the game, the Editor Scene and the toolbar
+|Editor||Editor scripts: events and messages from the game
 |Instantiate|Instantiate(prefabPathOrObject [, position])|Clone a prefab or object; returns the new GameObject
 |Destroy|Destroy(gameObject)|Destroy an object at the end of the frame
 |print|print(...)|Same as Debug.Log
@@ -137,6 +149,94 @@ LoadSceneMode|Additive|Additive|Add to the open scenes
 Application|Quit|Quit()|Close the built game
 Application|HasDefine|HasDefine(name)|True when the Build Profile's scripting defines include the name ("DEMO")
 Application|isDedicatedServer|isDedicatedServer|True in a Dedicated Server build (headless, no window or audio)
+Application|SendToEditor|SendToEditor(name, values...)|Send values to an editor script's Editor.OnMessage (does nothing in a built game)
+EditorWindow|fullScreen|fullScreen|Borderless, the whole monitor
+EditorWindow|maximized|maximized|Is the window maximized
+EditorWindow|minimized|minimized|Is the window minimized
+EditorWindow|focused|focused|True while the editor is the program in front (read only)
+EditorWindow|x|x|Left edge in pixels
+EditorWindow|y|y|Top edge in pixels
+EditorWindow|width|width|Width in pixels
+EditorWindow|height|height|Height in pixels
+EditorWindow|monitorWidth|monitorWidth|The monitor's width in pixels (read only)
+EditorWindow|monitorHeight|monitorHeight|The monitor's height in pixels (read only)
+EditorWindow|scale|scale|Pixels per interface point (read only)
+EditorWindow|titleBar|titleBar|Show the title bar
+EditorWindow|menuBar|menuBar|Show the menu bar
+EditorWindow|toolBar|toolBar|Show the main toolbar
+EditorWindow|statusBar|statusBar|Show the status bar
+EditorWindow|SetPosition|SetPosition(x, y)|Move the window (pixels)
+EditorWindow|SetSize|SetSize(width, height)|Resize the window (pixels)
+EditorWindow|Focus|Focus()|Bring the editor to the front
+EditorPanels|List|List()|Every panel: { name, key, open, visible }
+EditorPanels|IsOpen|IsOpen(name)|True when the panel is open, also behind another tab
+EditorPanels|IsVisible|IsVisible(name)|True when the panel is open and in front
+EditorPanels|Open|Open(name)|Open a panel
+EditorPanels|Focus|Focus(name)|Open a panel if needed and bring it to the front
+EditorPanels|Close|Close(name)|Close a panel
+EditorPanels|Maximize|Maximize(name [, { toolbar = , tabs = }])|Fill the window with one panel
+EditorPanels|Unmaximize|Unmaximize()|Bring the other panels back
+EditorPanels|Maximized|Maximized()|The maximized panel's name, or nil
+EditorPanels|SaveLayout|SaveLayout()|The layout as a text, for RestoreLayout
+EditorPanels|RestoreLayout|RestoreLayout(text)|Bring a saved layout back exactly
+EditorPanels|LoadLayout|LoadLayout(name)|Use a layout of Window > Layouts
+GameView|focused|focused|True while the game gets the keyboard and mouse
+GameView|width|width|Width of the game image in pixels (read only)
+GameView|height|height|Height of the game image in pixels (read only)
+GameView|renderScale|renderScale|Render scale in place of the Quality level's; nil gives it back
+GameView|vsync|vsync|Wait for the monitor
+GameView|mute|mute|Mute the game's sound
+GameView|playTarget|playTarget|"Focused", "Maximized", "Unfocused" or "FullScreen"
+GameView|aspect|aspect|"Free Aspect", "16:9", …
+GameView|stats|stats|Show the statistics
+GameView|gizmos|gizmos|Show gizmos in the game
+GameView|toolbar|toolbar|Show the Scene Viewer's own toolbar
+GameView|SetResolution|SetResolution(width, height)|Render the game at this size; no values: the panel's size
+EditorCursor|Hide|Hide()|Hide the cursor until it is changed
+EditorCursor|Show|Show()|Show the cursor even if the game hides it
+EditorCursor|Lock|Lock()|Hold the mouse at the centre of the Scene Viewer
+EditorCursor|Confine|Confine()|Keep the mouse inside the window
+EditorCursor|Unlock|Unlock()|Let the mouse move freely
+EditorCursor|Release|Release()|Let the game decide again
+EditorCursor|hidden|hidden|Is the cursor hidden
+EditorCursor|locked|locked|Is the mouse locked
+EditorCursor|confined|confined|Is the mouse kept inside the window
+EditorCursor|freed|freed|True after Esc freed the mouse (read only)
+PlayMode|Start|Start()|Enter Play mode
+PlayMode|Stop|Stop()|Leave Play mode
+PlayMode|Pause|Pause()|Pause the game
+PlayMode|Resume|Resume()|Go on after a pause
+PlayMode|Step|Step()|Run one frame, then pause
+PlayMode|state|state|"Edit", "Playing" or "Paused"
+PlayMode|isPlaying|isPlaying|True in Play mode, also while paused
+PlayMode|isPaused|isPaused|True while paused
+Shortcut|Register|Register(keys, function [, when])|Run a function on a key; when: "Editing", "Playing" or "Always"
+Shortcut|Unregister|Unregister(keys)|Forget a registered key
+Shortcut|Disable|Disable(keys)|Switch a built-in shortcut off
+Shortcut|Enable|Enable(keys)|Switch a built-in shortcut on again
+EditorCommands|List|List()|Every menu item: { path, title, shortcut }
+EditorCommands|Run|Run(path)|Run a menu item ("File/Save")
+EditorCommands|Before|Before(path, function)|Run code before a menu item; return false to cancel it
+EditorCommands|After|After(path, function)|Run code after a menu item
+EditorCommands|Replace|Replace(path, function)|Run code in place of a menu item
+EditorCommands|Reset|Reset(path)|Forget every function for a menu item
+ProjectSettings|Get|Get(name)|Read a setting ("physics.gravity")
+ProjectSettings|Set|Set(name, value)|Write a setting
+ProjectSettings|List|List()|Every setting's name
+EditorQuality|level|level|The Quality level shown now
+EditorQuality|Levels|Levels()|The Quality levels' names
+EditorQuality|Get|Get(name [, level])|Read a Quality value
+EditorQuality|Set|Set(name, value [, level])|Write a Quality value
+EditorPreferences|Get|Get(name)|Read an editor preference
+EditorPreferences|Set|Set(name, value)|Write an editor preference
+EditorPreferences|List|List()|Every preference's name
+Overlay|GameView|GameView(function(width, height))|Draw over the game
+Overlay|SceneView|SceneView(function(width, height))|Draw over the Editor Scene
+Overlay|Toolbar|Toolbar(function(width, height))|Draw in the main toolbar
+Overlay|Remove|Remove(function)|Stop drawing an overlay
+Editor|On|On(event, function)|Run code on an event ("PlayEntered", "PlayExited", "Paused", …)
+Editor|Off|Off(event [, function])|Forget one or all functions of an event
+Editor|OnMessage|OnMessage(name, function(values...))|Receive Application.SendToEditor
 Application|isEditor|isEditor|True in the editor's Play mode
 Application|persistentDataPath|persistentDataPath|A folder the game can always write to (project folder in the editor)
 Achievements|Unlock|Unlock(id)|Unlock an achievement; true the first time

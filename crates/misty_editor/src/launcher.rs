@@ -104,6 +104,9 @@ impl Launcher {
             project.clone(),
             updater,
         );
+        if crate::editor_scripts::take_skip() {
+            editor.without_editor_scripts();
+        }
         if let Some(id) = tutorial {
             editor.start_tutorial(&id);
         }
