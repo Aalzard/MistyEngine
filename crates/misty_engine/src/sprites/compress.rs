@@ -428,7 +428,17 @@ pub fn cache_key(
     let mut h = Sha256::new();
     h.update(ENCODER_VERSION.to_le_bytes());
     h.update(source);
-    let settings = format!(
+    h.update(key_settings(imp, platform, size, usage).as_bytes());
+    h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The settings part of a [`cache_key`].
+fn key_settings(imp: &TextureImporter, platform: &str, size: [u32; 2], usage: Use) -> String {
+    format!(
         "{:?}|{}|{}|{}x{}|{}",
         imp.compression_for(platform),
         usage.normals(imp),
@@ -436,13 +446,48 @@ pub fn cache_key(
         size[0],
         size[1],
         imp.generate_mip_maps
-    );
-    h.update(settings.as_bytes());
-    h.finalize()
-        .iter()
-        .take(16)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    )
+}
+
+/// The packed index of a build's texture cache: [`index_name`] of a texture and its settings
+/// → cache key. With it a player finds a texture's blocks without reading and hashing the
+/// source image (700 MB of PNGs before the first frame of a game with 250 4K textures).
+pub const INDEX_FILE: &str = "Library/TextureIndex.json";
+
+/// Cache keys by [`index_name`].
+pub type Index = std::collections::BTreeMap<String, String>;
+
+fn index_name(rel: &str, settings: &str) -> String {
+    format!("{rel}|{settings}")
+}
+
+/// The packed index of the mounted build, read once per mounted pak.
+fn packed_index() -> Option<std::sync::Arc<Index>> {
+    type Read = Option<(u64, Option<std::sync::Arc<Index>>)>;
+    static INDEX: Mutex<Read> = Mutex::new(None);
+    let mount = crate::vfs::mount_id()?;
+    let mut read = INDEX.lock().unwrap_or_else(|e| e.into_inner());
+    if read.as_ref().is_none_or(|(id, _)| *id != mount) {
+        let index = crate::vfs::read_packed(INDEX_FILE)
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .map(std::sync::Arc::new);
+        *read = Some((mount, index));
+    }
+    read.as_ref().and_then(|(_, i)| i.clone())
+}
+
+/// The cached blocks of `rel`, found through the build's index (`None`: not a build, one made
+/// before the index, or a texture it doesn't have).
+fn read_indexed(
+    rel: &str,
+    imp: &TextureImporter,
+    platform: &str,
+    size: [u32; 2],
+    usage: Use,
+) -> Option<Compressed> {
+    let index = packed_index()?;
+    let key = index.get(&index_name(rel, &key_settings(imp, platform, size, usage)))?;
+    read_cache(key)
 }
 
 /// Project-relative path of a cache entry.
@@ -527,6 +572,9 @@ pub fn texture_upload_cached(rel: &str, usage: Use, bc: bool) -> Result<Upload, 
         && size[0].is_multiple_of(4)
         && size[1].is_multiple_of(4)
     {
+        if let Some(c) = read_indexed(rel, &imp, platform, size, usage) {
+            return Ok(Upload::Compressed(c));
+        }
         let source = crate::vfs::read(assets::absolute(rel)).map_err(|e| format!("{rel}: {e}"))?;
         let key = cache_key(&source, &imp, platform, size, usage);
         if let Some(c) = read_cache(&key) {
@@ -551,6 +599,9 @@ pub fn texture_upload(rel: &str, usage: Use, bc: bool) -> Result<Upload, String>
     };
     if !size[0].is_multiple_of(4) || !size[1].is_multiple_of(4) {
         return super::load_texture(rel).map(Upload::Rgba);
+    }
+    if let Some(c) = read_indexed(rel, &imp, platform, size, usage) {
+        return Ok(Upload::Compressed(c));
     }
     let source = crate::vfs::read(assets::absolute(rel)).map_err(|e| format!("{rel}: {e}"))?;
     let key = cache_key(&source, &imp, platform, size, usage);
@@ -603,6 +654,8 @@ pub struct Baked {
     pub entries: Vec<String>,
     /// Entries encoded now (the rest were already cached).
     pub encoded: usize,
+    /// What a build's [`INDEX_FILE`] says about the texture.
+    pub index: Index,
 }
 
 /// Make sure the cache of project `root` holds the blocks of texture `rel` for `platform`, for
@@ -683,6 +736,8 @@ pub fn bake_with(
                     .ok_or_else(|| format!("{rel}: cannot write the texture cache"))?;
                 out.encoded += 1;
             }
+            let settings = key_settings(&imp, platform, *size, usage);
+            out.index.insert(index_name(rel, &settings), key.clone());
             let entry = cache_rel(&key);
             if !out.entries.contains(&entry) {
                 out.entries.push(entry);

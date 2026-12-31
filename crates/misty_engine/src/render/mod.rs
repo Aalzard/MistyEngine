@@ -974,6 +974,13 @@ impl Renderer {
         self.trees.background = on;
     }
 
+    /// Draw with the textures `cache` loaded ([`texture::TextureCache::preload`]), before the
+    /// first frame.
+    pub fn use_textures(&mut self, cache: texture::TextureCache) {
+        self.textures = cache;
+        self.textures.set_background(self.background_loads);
+    }
+
     /// Queue the shader variants most scenes use (with the background loads on): a new
     /// renderer's first scene then rarely waits for one.
     pub fn warm_common_pipelines(&mut self, device: &wgpu::Device) {

@@ -6828,3 +6828,27 @@ From tester issues #30, #31 and #32.
 - Tests: `csharp_assets_tests.rs` (both C# APIs, raycast to a material, null sound device),
   `console_file_tests.rs` (export, uncut lines, dropped lines, errors written through,
   previous log, size limit, unwritable folder).
+
+## Built games load behind their window (branch claude/project-thread-8f9ukb)
+
+A built game with 250 4K textures opened a white window, not even full screen yet, and froze on it
+until its first frame was finished: everything loaded in one go on the main thread.
+
+- **Window first** (`misty_player/src/loading.rs`): the window opens hidden, is drawn (splash image
+  or its background colour) and then shown. Loading happens in short turns of the event loop, so
+  Windows never calls the game Not Responding for it.
+- **On other threads**: the renderer is made, and draws the first view once unseen, on a worker
+  (only the shaders the game needs are compiled); models and textures are read on the import
+  queue (up to 8 threads in the player instead of one).
+- **The game starts when it is ready**: `Awake`, physics and sound begin after the first scene's
+  textures and shaders are there (`Game::read_first_scene`, `Game::start_first_scene`). What
+  `Awake` spawned loads too, then up to 8 unseen frames let exposure, TAA and GI settle.
+- **Less to read**: a player read each PNG three times (its size twice, then to hash it for the
+  texture cache's key). A PNG's size now comes from its first 24 bytes, and builds pack
+  `Library/TextureIndex.json` (texture and settings → cache key), so the source image isn't read
+  at all. Test game with 60 4K textures: 4,371 MB → 193 MB read. Rebuild a game to get the index.
+- **Compiled shaders are kept** in the player's user folder (`ShaderCache`, Vulkan), like the
+  editor's.
+- `Player.log` says `Loaded in 2.1 s`.
+- Not done: `SceneManager.LoadScene` later in the game still loads in place; the PNGs are still
+  packed (they are only read when a graphics card can't use the compressed blocks, or by scripts).
