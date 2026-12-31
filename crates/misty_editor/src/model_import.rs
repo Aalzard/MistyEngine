@@ -8,8 +8,10 @@
 
 use std::path::Path;
 
+use glam::Quat;
 use misty_engine::hecs::Entity;
 use misty_engine::models::{self, Model};
+use misty_engine::scene::prefab::Prefab;
 use misty_engine::scene::{
     Animation, LodGroup, LodLevel, MeshFilter, MeshRef, MeshRenderer, Scene, Transform,
 };
@@ -47,7 +49,7 @@ pub fn instantiate(s: &mut EditorState, rel: &str, parent: Option<Entity>) -> Op
 pub fn model_prefab(
     assets: &mut crate::assets::AssetDatabase,
     rel: &str,
-) -> Result<misty_engine::scene::prefab::Prefab, String> {
+) -> Result<Prefab, String> {
     let model = models::model(rel)?;
     let materials = assets.model_materials(rel, &model);
     let clips: Vec<String> = (0..model.animations.len())
@@ -56,7 +58,53 @@ pub fn model_prefab(
         .collect();
     let mut scene = Scene::new("model");
     let root = spawn_with_clips(&mut scene, rel, &model, &materials, &clips, None);
-    Ok(misty_engine::scene::prefab::Prefab::from_scene(&scene, root).with_ids())
+    Ok(Prefab::from_scene(&scene, root).with_ids())
+}
+
+/// The import settings of the model at `rel` were applied, and its prefab went from `old` to
+/// `new`: placed copies follow it, keeping their overrides and where they stand. One undo step.
+/// Returns how many copies the scene being edited has.
+pub fn follow_settings(s: &mut EditorState, rel: &str, old: &Prefab, new: &Prefab) -> usize {
+    let before = s.scene.clone();
+    crate::prefabs::propagate(s, rel, old, new);
+    let turn = root_turn(old, new);
+    let count = turn_roots(&mut s.scene, rel, turn);
+    for scene in crate::prefab_mode::stashed_scenes(s) {
+        turn_roots(scene, rel, turn);
+    }
+    // The scene Stop goes back to follows too.
+    if let Some(session) = &mut s.play_session {
+        for root in session.scene.prefab_instances(rel).into_iter().rev() {
+            session.dirty |= session.scene.resync_prefab(root, old, new);
+        }
+        turn_roots(&mut session.scene, rel, turn);
+    } else if count > 0 {
+        s.undo.push("Update Model Instances", &before, &s.selection);
+        s.scene_dirty = true;
+    }
+    count
+}
+
+/// How the root object of a model's copies turned. Copies keep their own root rotation when
+/// they follow a prefab, but a model of one object has its axis conversion on that root.
+fn root_turn(old: &Prefab, new: &Prefab) -> Quat {
+    let rotation = |p: &Prefab| {
+        let (scene, root) = p.to_scene("model");
+        scene.transform(root).rotation
+    };
+    (rotation(old).inverse() * rotation(new)).normalize()
+}
+
+fn turn_roots(scene: &mut Scene, rel: &str, turn: Quat) -> usize {
+    let roots = scene.prefab_instances(rel);
+    if turn.angle_between(Quat::IDENTITY) > 1e-4 {
+        for &root in &roots {
+            let mut t = scene.transform(root);
+            t.set_rotation((t.rotation * turn).normalize());
+            scene.set_transform(root, t);
+        }
+    }
+    roots.len()
 }
 
 /// Build the objects for `model`. `materials[i]` is the `.mat` for model material `i`.
@@ -75,9 +123,13 @@ pub fn spawn(
 
 /// The model's animation clips (extracted next to it on first use), project-relative.
 fn model_clips(s: &mut EditorState, rel: &str, model: &Model) -> Vec<String> {
-    if let Err(e) = models::extract_animations(rel, model) {
-        s.console
-            .warn(format!("Could not extract animations of {rel}: {e}"));
+    match models::extract_animations(rel, model) {
+        Ok(created) if created.is_empty() => {}
+        // The model's prefab names its extracted clips.
+        Ok(_) => s.assets.forget_prefab(rel),
+        Err(e) => s
+            .console
+            .warn(format!("Could not extract animations of {rel}: {e}")),
     }
     (0..model.animations.len())
         .filter_map(|i| models::animation_asset_path(rel, model, i))
