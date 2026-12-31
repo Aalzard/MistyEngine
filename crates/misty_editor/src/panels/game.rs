@@ -17,7 +17,14 @@ const ASPECTS: [(&str, Option<f32>); 5] = [
     ("4:3", Some(4.0 / 3.0)),
     ("5:4", Some(5.0 / 4.0)),
 ];
-const PLAY_TARGETS: [&str; 3] = ["Play Focused", "Play Maximized", "Play Unfocused"];
+const PLAY_TARGETS: [&str; 4] = [
+    "Play Focused",
+    "Play Maximized",
+    "Play Unfocused",
+    "Play Full Screen",
+];
+/// `play_mode_target` of Play Full Screen (see `crate::full_screen`).
+pub const PLAY_FULL_SCREEN: usize = 3;
 
 pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
     toolbar(ui, state);
@@ -35,6 +42,25 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
         Some(aspect) => fit_aspect(area, aspect),
         None => area,
     };
+    draw(ui, state, gpu, view, false);
+}
+
+/// Play Full Screen: the game over all of `ui`, whatever the aspect ratio menu says, without
+/// the Scene Viewer's toolbar and overlays.
+pub fn show_full_screen(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
+    let area = ui.max_rect();
+    ui.allocate_rect(area, egui::Sense::hover());
+    draw(ui, state, gpu, area, true);
+}
+
+/// The game image in `view`; the editor's overlays on top unless it is `full_screen`.
+fn draw(
+    ui: &mut Ui,
+    state: &mut EditorState,
+    gpu: Option<&mut Gpu>,
+    view: egui::Rect,
+    full_screen: bool,
+) {
     state.game_view.view_rect = view;
 
     // Play mode merges Static objects, like a build.
@@ -58,9 +84,13 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
             let effects = game.as_ref().map_or(&[][..], |g| &g.effects[..]);
             // Quality ▸ Render Scale changes the pixel size the game renders at.
             let ppp = ui.ctx().pixels_per_point() * misty_engine::quality::active().render_scale;
-            let size = [(view.width() * ppp) as u32, (view.height() * ppp) as u32];
+            let size = crate::game_input::view_pixels(view, ppp);
             state.game_view.screen_px = glam::Vec2::new(size[0] as f32, size[1] as f32);
-            let mode = misty_engine::player_settings::ScreenMode::Windowed;
+            use misty_engine::player_settings::ScreenMode;
+            let mode = match full_screen {
+                true => ScreenMode::FullscreenWindow,
+                false => ScreenMode::Windowed,
+            };
             misty_engine::screen::set_size(size[0], size[1], mode);
             // The Game view has no window to resize: Screen.SetResolution is a no-op here.
             misty_engine::screen::take_requests();
@@ -98,6 +128,10 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
             }
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter().image(texture, view, uv, Color32::WHITE);
+            if full_screen {
+                state.game_view.frame_history.clear();
+                return;
+            }
             crate::gizmos::vcam_overlay(ui, state, view);
             crate::panels::world_partition::overlay(ui, state, view);
             let net = crate::multiplayer::overlay_lines(state);
@@ -444,7 +478,12 @@ fn toolbar(ui: &mut Ui, state: &mut EditorState) {
                     for (i, t) in PLAY_TARGETS.iter().enumerate() {
                         ui.selectable_value(&mut gv.play_mode_target, i, *t);
                     }
-                });
+                })
+                .response
+                .on_hover_text(tr!(
+                    "What Play does with the Scene Viewer. Full Screen fills the monitor with \
+                     only the game, like a build; Ctrl+P stops it."
+                ));
         });
     });
 }

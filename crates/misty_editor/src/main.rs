@@ -40,6 +40,7 @@ mod explorer;
 #[cfg(test)]
 mod first_open_tests;
 mod fps_player;
+mod full_screen;
 mod game_input;
 mod gizmos;
 mod graph_prompt;

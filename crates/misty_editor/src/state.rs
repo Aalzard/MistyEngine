@@ -587,6 +587,13 @@ impl EditorState {
         s
     }
 
+    /// Play Full Screen is on and the game runs: the window shows only the game
+    /// (see `full_screen`). Paused, the editor is back.
+    pub fn full_screen(&self) -> bool {
+        self.play == PlayState::Playing
+            && self.game_view.play_mode_target == crate::panels::game::PLAY_FULL_SCREEN
+    }
+
     pub fn push(&mut self, action: Action) {
         self.actions.push(action);
     }

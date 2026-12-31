@@ -325,6 +325,11 @@ fn handle_requests(s: &mut EditorState) {
         match r {
             Request::LoadScene(scene) => load = Some(scene),
             Request::NetworkLoadScene(path) => net_load = Some(path),
+            // Full screen, the game's own Quit button is the way out, as in a build.
+            Request::Quit if s.full_screen() => {
+                s.console.info("Application.Quit(): stopping Play mode");
+                s.push(crate::actions::Action::TogglePlay);
+            }
             Request::Quit => s.console.info("Application.Quit() ignored in the editor"),
             other => {
                 let root = s.project.root.clone();
