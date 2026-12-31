@@ -304,6 +304,9 @@ impl Player {
         for w in gfx.take_warnings() {
             self.log.write(LogKind::Warning, &w);
         }
+        for e in gfx.take_shader_errors() {
+            self.log.write(LogKind::Error, &e);
+        }
         for e in misty_engine::render::gpu_errors::take_new() {
             self.log.write(LogKind::Error, &e);
         }

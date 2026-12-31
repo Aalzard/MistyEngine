@@ -18,6 +18,10 @@ compiles. Saving also recompiles it, and so does changing the file in another ed
 does not compile, objects using it turn **magenta**, and the error (`file.shader:line:column`)
 appears in the Console, where you can click it to open the Code Editor.
 
+Built games load `.shader` and `.shadergraph` files (with their Sub Graphs and `.wgsl` files) from
+`data.pak`, so no loose shader files are needed next to the game. If one fails to load or compile
+there, the same error is written to `Player.log`.
+
 ## A surface shader
 
 ```wgsl

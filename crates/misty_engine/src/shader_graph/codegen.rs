@@ -71,7 +71,8 @@ impl Resolver for FileResolver {
     }
 
     fn text(&self, path: &str) -> Result<String, String> {
-        std::fs::read_to_string(crate::assets::absolute(path)).map_err(|e| format!("{path}: {e}"))
+        crate::vfs::read_to_string(crate::assets::absolute(path))
+            .map_err(|e| format!("{path}: {e}"))
     }
 }
 
@@ -112,7 +113,7 @@ impl Resolver for ProjectResolver {
     }
 
     fn text(&self, path: &str) -> Result<String, String> {
-        std::fs::read_to_string(self.file(path)).map_err(|e| format!("{path}: {e}"))
+        crate::vfs::read_to_string(self.file(path)).map_err(|e| format!("{path}: {e}"))
     }
 }
 
