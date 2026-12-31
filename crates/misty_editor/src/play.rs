@@ -180,6 +180,7 @@ pub fn stop(s: &mut EditorState) {
     // Scripts may have changed the text scale or colour filter: back to Player Settings.
     crate::project_settings::install_accessibility(s);
     s.play = PlayState::Edit;
+    s.game_view.full_screen_request = None;
     s.console.info("Exited Play mode.");
 }
 
@@ -325,6 +326,11 @@ fn handle_requests(s: &mut EditorState) {
         match r {
             Request::LoadScene(scene) => load = Some(scene),
             Request::NetworkLoadScene(path) => net_load = Some(path),
+            // Full screen, the game's own Quit button is the way out, as in a build.
+            Request::Quit if s.full_screen() => {
+                s.console.info("Application.Quit(): stopping Play mode");
+                s.push_stop();
+            }
             Request::Quit => s.console.info("Application.Quit() ignored in the editor"),
             other => {
                 let root = s.project.root.clone();
@@ -512,7 +518,7 @@ mod tests {
         std::fs::write(
             root.join("Assets/Scripts/Next.lua"),
             "local N = {}
-function N:Update() SceneManager.LoadScene(1) Application.Quit() end
+function N:Update() SceneManager.LoadScene(1) Application.Quit() Application.Quit() end
 return N
 ",
         )
@@ -559,6 +565,17 @@ return N
             s.scene.find_by_name("Loader").is_some(),
             "edit scene restored"
         );
+        assert!(s.actions.is_empty());
+        // Play Full Screen: Quit stops the game (once, although the script asks twice).
+        s.game_view.play_mode_target = crate::panels::game::PLAY_FULL_SCREEN;
+        start(&mut s);
+        tick(&mut s, 1.0 / 60.0);
+        assert!(matches!(
+            s.actions[..],
+            [crate::actions::Action::TogglePlay]
+        ));
+        s.actions.clear();
+        stop(&mut s);
         assert_eq!(
             s.scene.active_path().as_deref(),
             Some("Assets/Scenes/Menu.scene")

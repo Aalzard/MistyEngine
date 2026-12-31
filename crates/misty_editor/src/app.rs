@@ -10,6 +10,7 @@ use crate::capture::Capture;
 use crate::console::LogLevel;
 use crate::layout::{self, BuiltinLayout, Tab};
 use crate::layouts::{self, Autosave, LayoutRef};
+use crate::panels::game::PLAY_FULL_SCREEN;
 use crate::panels::{PanelViewer, animation};
 use crate::project::ProjectBrowser;
 use crate::scene_files::{self, AfterPrompt};
@@ -26,7 +27,7 @@ pub struct EditorApp {
     /// The renderer being made on a worker (the first frames of a project; see [`GpuStart`]).
     gpu_start: Option<GpuStart>,
     capture: Option<Capture>,
-    /// Layout to restore after "Play Maximized".
+    /// Layout to restore after "Play Maximized" and "Play Full Screen".
     saved_dock: Option<DockState<Tab>>,
     /// Error count seen so far (for Error Pause).
     errors_seen: usize,
@@ -42,6 +43,8 @@ pub struct EditorApp {
     layout_autosave: Autosave,
     /// Play mode's frame rate limit (Target Frame Rate, background window).
     play_pacer: crate::play_pacing::PlayPacer,
+    /// Play Full Screen: the window's state.
+    full_screen: crate::full_screen::FullScreen,
 }
 
 impl EditorApp {
@@ -167,6 +170,7 @@ impl EditorApp {
             title: String::new(),
             layout_autosave,
             play_pacer: Default::default(),
+            full_screen: Default::default(),
         }
     }
 
@@ -310,6 +314,24 @@ impl EditorApp {
 
     /// Global keyboard shortcuts (skipped while typing in a text field).
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Full screen the keyboard is the game's, as in a build: Ctrl (crouch) + S must not
+        // save the scene. Only Play, Pause and Step stay.
+        if self.state.full_screen() {
+            for (mods, action) in [
+                (Modifiers::COMMAND | Modifiers::SHIFT, Action::TogglePause),
+                (Modifiers::COMMAND | Modifiers::ALT, Action::Step),
+                (Modifiers::COMMAND, Action::TogglePlay),
+            ] {
+                if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, Key::P))) {
+                    self.state.push(action);
+                }
+            }
+            // No game to hear Escape in Edit mode: it leaves full screen.
+            if !self.state.play.in_play_mode() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.state.set_full_screen(false);
+            }
+            return;
+        }
         // Ctrl+K toggles the search palette; while it is open it owns the keyboard.
         if self.state.search.open {
             if ctx.input_mut(|i| {
@@ -616,12 +638,20 @@ impl EditorApp {
                 } else {
                     play::start(s);
                     self.errors_seen = s.console.count(LogLevel::Error);
-                    // Play Maximized: the Game view fills the window until Stop.
-                    if s.game_view.play_mode_target == 1 {
-                        self.saved_dock = Some(self.dock.clone());
-                        self.dock = DockState::new(vec![Tab::Game]);
-                    } else if s.game_view.play_mode_target == 0 {
-                        layout::focus_or_open(&mut self.dock, Tab::Game);
+                    match s.game_view.play_mode_target {
+                        // Play Maximized: the Game view fills the window until Stop.
+                        1 => {
+                            self.saved_dock = Some(self.dock.clone());
+                            self.dock = DockState::new(vec![Tab::Game]);
+                        }
+                        // Full screen the panels are not drawn; Pause shows them with the game
+                        // in view, and Stop brings back the exact layout.
+                        PLAY_FULL_SCREEN => {
+                            self.saved_dock = Some(self.dock.clone());
+                            layout::focus_or_open(&mut self.dock, Tab::Game);
+                        }
+                        0 => layout::focus_or_open(&mut self.dock, Tab::Game),
+                        _ => {}
                     }
                 }
             }
@@ -819,10 +849,11 @@ impl EditorApp {
         self.errors_seen = errors;
         if s.play == PlayState::Playing {
             let (focused, minimized) = crate::play_pacing::window(ctx);
+            let vsync = crate::full_screen::vsync(s);
             let pace = crate::play_pacing::Pace {
                 focused,
                 minimized,
-                vsync: s.game_view.vsync.unwrap_or(false),
+                vsync,
                 target_frame_rate: s
                     .project_settings
                     .player
@@ -862,7 +893,15 @@ impl EditorApp {
         let s = &mut self.state;
         // Closing the window with unsaved changes asks first (scripts, then the scene).
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && s.code_editor.cancel_close() {
+        if closing && s.full_screen() && !s.files.quit_confirmed {
+            // Alt+F4 closes the game, not the editor behind it.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            match s.play.in_play_mode() {
+                true => s.push_stop(),
+                false => s.set_full_screen(false),
+            }
+            ctx.request_repaint();
+        } else if closing && s.code_editor.cancel_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if closing && s.shader_graph.cancel_close() {
             // The Shader Graph window asks about its unsaved graph first.
@@ -909,6 +948,77 @@ impl EditorApp {
         }
     }
 
+    /// Play Full Screen: the game over the whole window instead of the editor.
+    fn game_only(&mut self, ui: &mut egui::Ui) {
+        misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                crate::panels::game::show_full_screen(ui, &mut self.state, self.gpu.as_mut());
+                let playing = self.state.play.in_play_mode();
+                self.full_screen.hint(ui, playing);
+            });
+    }
+
+    /// The title bar, toolbar, status bar and docked windows.
+    fn editor_panels(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
+        let bars_scope = misty_engine::profiler::Scope::begin_lazy(
+            || "Editor.Bars",
+            Some(misty_engine::profiler::Category::Others),
+        );
+        let bar_frame = egui::Frame::new()
+            .fill(theme::tab_bar_bg())
+            .inner_margin(egui::Margin::symmetric(4, 2));
+        egui::Panel::top("menu_bar")
+            .exact_size(title_bar::HEIGHT)
+            .frame(egui::Frame::NONE)
+            .show_separator_line(false)
+            .show(ui, |ui| self.title_bar(ui));
+        egui::Panel::top("main_toolbar")
+            .frame(bar_frame.inner_margin(egui::Margin::symmetric(6, 4)))
+            .show(ui, |ui| toolbar::show(ui, &mut self.state));
+        egui::Panel::bottom("status_bar")
+            .frame(bar_frame)
+            .show(ui, |ui| status_bar::show(ui, &mut self.state));
+        // "X.scene changed on disk — Reload / Keep mine" (non-modal, under the toolbar).
+        if !self.state.live.scenes.conflicts.is_empty() {
+            egui::Panel::top("scene_changed_bar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(crate::live_reload::scenes::BAR_FILL)
+                        .inner_margin(egui::Margin::symmetric(10, 4)),
+                )
+                .show(ui, |ui| {
+                    crate::live_reload::scenes::bar(ui, &mut self.state)
+                });
+        }
+        // Before the panels, so arrow keys and Enter reach the palette first.
+        crate::search::palette::show(ctx, &mut self.state);
+        drop(bars_scope);
+
+        let mut style = theme::dock_style(ctx);
+        if self.state.play.in_play_mode() {
+            // Play-mode tint, as a reminder that changes will be reverted.
+            style.tab_bar.bg_fill = theme::play_tint().gamma_multiply(0.45);
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::border()))
+            .show(ui, |ui| {
+                misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
+                DockArea::new(&mut self.dock)
+                    .style(style)
+                    .show_leaf_collapse_buttons(false)
+                    .show_inside(
+                        ui,
+                        &mut PanelViewer {
+                            state: &mut self.state,
+                            gpu: self.gpu.as_mut(),
+                        },
+                    );
+            });
+    }
+
     /// The frameless window's title bar: menus, "Misty Engine — project — scene", window buttons.
     fn title_bar(&mut self, ui: &mut egui::Ui) {
         let style = title_bar::BarStyle {
@@ -928,6 +1038,26 @@ impl EditorApp {
         title_bar::show(ui, &style, title, |ui| {
             menu_bar::show_menus(ui, &mut self.state)
         });
+    }
+
+    /// The editor's windows and prompts over the panels.
+    fn floating_windows(&mut self, ctx: &egui::Context) {
+        crate::project_settings::show(ctx, &mut self.state);
+        crate::snap_window::show(ctx, &mut self.state);
+        crate::vcs::window::show(ctx, &mut self.state);
+        crate::vgeo_convert::show(ctx, &mut self.state);
+        crate::saveloc::show(ctx, &mut self.state);
+        crate::multiplayer::show(ctx, &mut self.state);
+        crate::mesh_builder::shape_window(ctx, &mut self.state);
+        crate::ragdoll_wizard::window(ctx, &mut self.state);
+        crate::panels::preset_window(ctx, &mut self.state);
+        crate::branding::about::show(ctx, &mut self.state.about_open);
+        crate::panels::code_editor::show_windows(ctx, &mut self.state);
+        let s = &mut self.state;
+        crate::theme::editor::show_window(ctx, &mut s.appearance, &mut s.console);
+        crate::panels::shader_graph::show_windows(ctx, &mut self.state);
+        crate::graph_prompt::show(ctx, &mut self.state);
+        crate::editor_scripts::progress_ui(ctx, &self.state);
     }
 
     /// Restart into the new build: write the restore file, start the new exe with
@@ -1028,6 +1158,16 @@ impl eframe::App for EditorApp {
         crate::repaint_log::frame(&ctx);
         crate::scene_camera::bench::frame_start(&ctx);
         self.poll_gpu_start(&ctx);
+        // Play can also end without the Play button (an update installs, the window closes).
+        if !self.state.play.in_play_mode()
+            && let Some(dock) = self.saved_dock.take()
+        {
+            self.dock = dock;
+        }
+        let full = self.state.full_screen();
+        if self.full_screen.sync(&ctx, full) && full {
+            crate::full_screen::take_input(&ctx, &mut self.state);
+        }
         apply_vsync(&mut self.state, frame);
         self.state.ui_scale.apply(&ctx);
         // The optional Behaviour Trees package shows its menus while installed.
@@ -1058,60 +1198,13 @@ impl eframe::App for EditorApp {
         animation::preview::pre_frame(&mut self.state, ctx.input(|i| i.stable_dt));
         crate::panels::timeline::preview::pre_frame(&mut self.state, ctx.input(|i| i.stable_dt));
 
-        let bars_scope = misty_engine::profiler::Scope::begin_lazy(
-            || "Editor.Bars",
-            Some(misty_engine::profiler::Category::Others),
-        );
-        let bar_frame = egui::Frame::new()
-            .fill(theme::tab_bar_bg())
-            .inner_margin(egui::Margin::symmetric(4, 2));
-        egui::Panel::top("menu_bar")
-            .exact_size(title_bar::HEIGHT)
-            .frame(egui::Frame::NONE)
-            .show_separator_line(false)
-            .show(ui, |ui| self.title_bar(ui));
-        egui::Panel::top("main_toolbar")
-            .frame(bar_frame.inner_margin(egui::Margin::symmetric(6, 4)))
-            .show(ui, |ui| toolbar::show(ui, &mut self.state));
-        egui::Panel::bottom("status_bar")
-            .frame(bar_frame)
-            .show(ui, |ui| status_bar::show(ui, &mut self.state));
-        // "X.scene changed on disk — Reload / Keep mine" (non-modal, under the toolbar).
-        if !self.state.live.scenes.conflicts.is_empty() {
-            egui::Panel::top("scene_changed_bar")
-                .frame(
-                    egui::Frame::new()
-                        .fill(crate::live_reload::scenes::BAR_FILL)
-                        .inner_margin(egui::Margin::symmetric(10, 4)),
-                )
-                .show(ui, |ui| {
-                    crate::live_reload::scenes::bar(ui, &mut self.state)
-                });
+        // The frame's own question: Error Pause or a script may just have paused the game.
+        let full = self.state.full_screen();
+        if full {
+            self.game_only(ui);
+        } else {
+            self.editor_panels(ui);
         }
-        // Before the panels, so arrow keys and Enter reach the palette first.
-        crate::search::palette::show(&ctx, &mut self.state);
-        drop(bars_scope);
-
-        let mut style = theme::dock_style(&ctx);
-        if self.state.play.in_play_mode() {
-            // Play-mode tint, as a reminder that changes will be reverted.
-            style.tab_bar.bg_fill = theme::play_tint().gamma_multiply(0.45);
-        }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::border()))
-            .show(ui, |ui| {
-                misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
-                DockArea::new(&mut self.dock)
-                    .style(style)
-                    .show_leaf_collapse_buttons(false)
-                    .show_inside(
-                        ui,
-                        &mut PanelViewer {
-                            state: &mut self.state,
-                            gpu: self.gpu.as_mut(),
-                        },
-                    );
-            });
 
         // Everything after the panels, by profiler scope (a stall here used to show in none).
         let after_scope = misty_engine::profiler::Scope::begin_lazy(
@@ -1184,10 +1277,7 @@ impl eframe::App for EditorApp {
             || "Editor.Windows",
             Some(misty_engine::profiler::Category::Others),
         );
-        crate::project_settings::show(&ctx, &mut self.state);
         build_settings::show(&ctx, &mut self.state);
-        crate::snap_window::show(&ctx, &mut self.state);
-        crate::vcs::window::show(&ctx, &mut self.state);
         let root = self.state.project.root.clone();
         let vcs_scope = misty_engine::profiler::Scope::begin_lazy(
             || "Editor.Vcs",
@@ -1200,19 +1290,9 @@ impl eframe::App for EditorApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(3));
         }
         drop(vcs_scope);
-        crate::vgeo_convert::show(&ctx, &mut self.state);
-        crate::saveloc::show(&ctx, &mut self.state);
-        crate::multiplayer::show(&ctx, &mut self.state);
-        crate::mesh_builder::shape_window(&ctx, &mut self.state);
-        crate::ragdoll_wizard::window(&ctx, &mut self.state);
-        crate::panels::preset_window(&ctx, &mut self.state);
-        crate::branding::about::show(&ctx, &mut self.state.about_open);
-        crate::panels::code_editor::show_windows(&ctx, &mut self.state);
-        let s = &mut self.state;
-        crate::theme::editor::show_window(&ctx, &mut s.appearance, &mut s.console);
-        crate::panels::shader_graph::show_windows(&ctx, &mut self.state);
-        crate::graph_prompt::show(&ctx, &mut self.state);
-        crate::editor_scripts::progress_ui(&ctx, &self.state);
+        if !full {
+            self.floating_windows(&ctx);
+        }
         // Last, so the tutorial card and highlight sit on top of everything drawn above.
         crate::tutorials::frame(&ctx, &mut self.state);
         drop(windows_scope);
@@ -1352,10 +1432,7 @@ impl eframe::App for EditorApp {
 /// The Game view's VSync toggle (saved in `hub.json`, read once): the window's present mode
 /// follows it, switched on the next paint.
 fn apply_vsync(s: &mut crate::state::EditorState, frame: &mut eframe::Frame) {
-    let vsync = *s
-        .game_view
-        .vsync
-        .get_or_insert_with(crate::hub::config::editor_vsync);
+    let vsync = crate::full_screen::vsync(s);
     let mode = match vsync {
         true => egui_wgpu::wgpu::PresentMode::AutoVsync,
         false => egui_wgpu::wgpu::PresentMode::AutoNoVsync,

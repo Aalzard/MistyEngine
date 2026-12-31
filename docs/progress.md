@@ -116,7 +116,8 @@
 
 ### Done
 - Play (Ctrl+P / ▶): snapshot of scene + selection + undo history; editor tint (blue tab strip, highlighted ▶);
-  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused).
+  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused),
+  or covers the monitor with only the game (Play Full Screen; Pause and Stop show the editor again).
 - Stop: everything changed during Play is reverted; edit-mode undo history comes back.
 - Pause (Ctrl+Shift+P): freezes time; can be armed before Play to start paused. Step (Ctrl+Alt+P): one frame.
 - Console: Clear on Play, Error Pause.

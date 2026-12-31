@@ -146,7 +146,7 @@ Each entry: **Name** — what it does — what changes on screen.
 ## 6. Game view
 
 - **Toolbar:** "Game" / "Simulator" switch, **Display 1** dropdown, aspect dropdown (**Free Aspect**, 16:9, 16:10…),
-  **Scale** slider (1x…), **Play Focused / Play Maximized / Play Unfocused** dropdown, **Mute Audio**, **Stats**, **Gizmos**.
+  **Scale** slider (1x…), **Play Focused / Play Maximized / Play Unfocused / Play Full Screen** dropdown, **Mute Audio**, **Stats**, **Gizmos**.
 - With no camera rendering it shows "Display 1 No cameras rendering" in the centre on a black background.
 - Shows the output of the active camera(s); during Play mode it receives input.
 

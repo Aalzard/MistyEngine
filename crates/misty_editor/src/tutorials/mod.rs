@@ -297,7 +297,10 @@ pub fn frame(ctx: &egui::Context, s: &mut EditorState) {
             begin(s, t);
         }
     }
-    offer_tour(ctx, s);
+    // Nothing but a running tutorial's card goes over a full screen game.
+    if !s.full_screen() {
+        offer_tour(ctx, s);
+    }
     let now = ctx.input(|i| i.time);
     update(ctx, s, now);
     if let Some(nav) = card::show(ctx, s, now) {
@@ -308,7 +311,9 @@ pub fn frame(ctx: &egui::Context, s: &mut EditorState) {
             card::Nav::Exit => exit(s),
         }
     }
-    window::show(ctx, s);
+    if !s.full_screen() {
+        window::show(ctx, s);
+    }
     targets::set_enabled(s.tutorials.run.is_some());
 }
 

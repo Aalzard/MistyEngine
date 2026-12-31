@@ -854,6 +854,10 @@ pub fn apply_env(
     // `MISTY_PLAY=1` enters Play mode (live views such as the Audio Mixer meters).
     if std::env::var_os("MISTY_PLAY").is_some() {
         misty_engine::profile_scope!("Editor.EnterPlay");
+        // `MISTY_PLAY=full` as Play Full Screen.
+        if std::env::var("MISTY_PLAY").as_deref() == Ok("full") {
+            s.game_view.play_mode_target = crate::panels::game::PLAY_FULL_SCREEN;
+        }
         crate::play::start(s);
     }
     // `MISTY_RECORD=1` presses the Recorder window's Start Recording (the package must be
