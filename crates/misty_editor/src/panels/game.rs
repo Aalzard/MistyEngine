@@ -5,12 +5,13 @@ use misty_engine::render::RenderStats;
 use misty_engine::render_scene::GameView;
 use misty_engine::runtime::RuntimeStats;
 
+use crate::editor_scripts::control::Place;
 use crate::i18n::tr;
 use crate::state::EditorState;
 use crate::viewport::{Gpu, ViewId};
 use crate::widgets::{panel_toolbar, toggle_button};
 
-const ASPECTS: [(&str, Option<f32>); 5] = [
+pub const ASPECTS: [(&str, Option<f32>); 5] = [
     ("Free Aspect", None),
     ("16:9", Some(16.0 / 9.0)),
     ("16:10", Some(16.0 / 10.0)),
@@ -27,7 +28,9 @@ const PLAY_TARGETS: [&str; 4] = [
 pub const PLAY_FULL_SCREEN: usize = 3;
 
 pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
-    toolbar(ui, state);
+    if !state.editor_scripts.control.hides_game_toolbar() {
+        toolbar(ui, state);
+    }
 
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, egui::Sense::hover());
@@ -38,11 +41,13 @@ pub fn show(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut Gpu>) {
     );
 
     // Letterbox to the chosen aspect ratio.
-    let view = match ASPECTS[state.game_view.aspect].1 {
+    let fixed = state.game_view.fixed.map(|[w, h]| w as f32 / h as f32);
+    let view = match fixed.or(ASPECTS[state.game_view.aspect].1) {
         Some(aspect) => fit_aspect(area, aspect),
         None => area,
     };
     draw(ui, state, gpu, view, false);
+    crate::editor_scripts::control::overlay(ui, state, Place::Game, view);
 }
 
 /// Play Full Screen: the game over all of `ui`, whatever the aspect ratio menu says, without
@@ -51,6 +56,7 @@ pub fn show_full_screen(ui: &mut Ui, state: &mut EditorState, gpu: Option<&mut G
     let area = ui.max_rect();
     ui.allocate_rect(area, egui::Sense::hover());
     draw(ui, state, gpu, area, true);
+    crate::editor_scripts::control::overlay(ui, state, Place::Game, area);
 }
 
 /// The game image in `view`; the editor's overlays on top unless it is `full_screen`.
@@ -62,6 +68,7 @@ fn draw(
     full_screen: bool,
 ) {
     state.game_view.view_rect = view;
+    state.game_view.drawn = true;
 
     // Play mode merges Static objects, like a build.
     state
@@ -82,18 +89,17 @@ fn draw(
             }
             let frame = game.as_ref().map(|g| g.frame());
             let effects = game.as_ref().map_or(&[][..], |g| &g.effects[..]);
-            // Quality ▸ Render Scale changes the pixel size the game renders at.
-            let ppp = ui.ctx().pixels_per_point() * misty_engine::quality::active().render_scale;
-            let size = crate::game_input::view_pixels(view, ppp);
+            // Render Scale (Quality, or a script's) changes the pixel size the game renders at.
+            let ppp = ui.ctx().pixels_per_point();
+            let size =
+                crate::game_input::view_pixels(view, state.game_view.pixels_per_point(ppp, view));
             state.game_view.screen_px = glam::Vec2::new(size[0] as f32, size[1] as f32);
             use misty_engine::player_settings::ScreenMode;
-            let mode = match full_screen {
+            let mode = match full_screen || state.window_full_screen() {
                 true => ScreenMode::FullscreenWindow,
                 false => ScreenMode::Windowed,
             };
             misty_engine::screen::set_size(size[0], size[1], mode);
-            // The Game view has no window to resize: Screen.SetResolution is a no-op here.
-            misty_engine::screen::take_requests();
             misty_engine::render::ui::set_keeps_depth(misty_engine::render::ui::needs_depth(
                 &state.scene,
                 false,

@@ -13,6 +13,8 @@
 //! changes (or the user presses Try again), so one bad `OnGUI` never floods the Console.
 
 pub mod api;
+pub mod control;
+mod control_api;
 pub mod gizmos;
 mod gui;
 pub mod handles;
@@ -20,8 +22,11 @@ pub mod inspector;
 pub mod menus;
 mod prefs;
 mod scene_api;
+mod settings_api;
 pub mod windows;
 
+#[cfg(test)]
+mod control_tests;
 #[cfg(test)]
 mod tests;
 
@@ -90,8 +95,10 @@ pub enum DialogMode {
 }
 
 /// Editor scripts: the Lua state and what the scripts registered, in plain form.
-#[derive(Default)]
 pub struct EditorScripts {
+    /// Off: no editor script loads ("Start without editor scripts", Ctrl+Shift+F12). Game
+    /// scripts' own gizmos still draw.
+    pub enabled: bool,
     lua: Option<Lua>,
     root: PathBuf,
     /// Loaded editor scripts and the file times they were loaded at.
@@ -109,6 +116,12 @@ pub struct EditorScripts {
     broken: HashSet<String>,
     /// What the gizmo pass drew this frame (lines, icons and labels).
     pub gizmo_frame: gizmos::GizmoFrame,
+    /// What waits for something the editor does, and its script.
+    pub(crate) hooks: Vec<(control::HookKey, String)>,
+    /// Scripts switched off after an error in a hook, until they load again.
+    off: HashSet<String>,
+    /// What the scripts control of the editor: window, panels, cursor, shortcuts.
+    pub control: control::Control,
     pub progress: Option<Progress>,
     pub dialogs: DialogMode,
     prefs: prefs::EditorPrefs,
@@ -138,6 +151,36 @@ struct StatePtr {
 struct Deadline {
     at: Cell<Option<Instant>>,
     budget: Cell<Duration>,
+}
+
+impl Default for EditorScripts {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            lua: None,
+            root: PathBuf::new(),
+            files: Default::default(),
+            game_files: Default::default(),
+            started: false,
+            last_poll: None,
+            last_scan: None,
+            menus: Vec::new(),
+            windows: Vec::new(),
+            inspectors: Default::default(),
+            broken: Default::default(),
+            gizmo_frame: Default::default(),
+            hooks: Vec::new(),
+            off: Default::default(),
+            control: Default::default(),
+            progress: None,
+            dialogs: Default::default(),
+            prefs: Default::default(),
+            window_store: Default::default(),
+            undo: Default::default(),
+            repaint: false,
+            loads: 0,
+        }
+    }
 }
 
 impl EditorScripts {
@@ -172,6 +215,11 @@ impl EditorScripts {
 
     pub fn window(&self, id: u64) -> Option<&WindowInfo> {
         self.windows.iter().find(|w| w.id == id)
+    }
+
+    /// Whether `file` was switched off after an error.
+    pub(crate) fn is_off(&self, file: &str) -> bool {
+        self.off.contains(file)
     }
 
     fn is_broken(&self, site: &str) -> bool {
@@ -259,6 +307,7 @@ pub(crate) fn call<R>(
             }
             w.spawned.clear();
             w.requests.clear();
+            w.editor_messages.clear();
             (std::mem::take(&mut w.scene), std::mem::take(&mut w.logs))
         }
         None => (Scene::default(), Vec::new()),
@@ -473,11 +522,17 @@ pub fn reload(state: &mut EditorState) {
     state.editor_scripts.window_store.save(&state.project.root);
     state.editor_scripts.lua = None;
     state.editor_scripts.broken.clear();
+    state.editor_scripts.off.clear();
+    state.editor_scripts.hooks.clear();
+    control::reset(state);
     state.editor_scripts.game_files.clear();
     state.editor_scripts.progress = None;
     state.editor_scripts.started = true;
     state.editor_scripts.root = state.project.root.clone();
-    let files = scan(&state.project.root);
+    let files = match state.editor_scripts.enabled {
+        true => scan(&state.project.root),
+        false => Vec::new(),
+    };
     state.editor_scripts.files = files
         .iter()
         .map(|rel| (rel.clone(), mtime(&state.project.root.join(rel))))
@@ -517,10 +572,36 @@ pub fn reload(state: &mut EditorState) {
             r
         });
         if let Some(Err(e)) = result {
+            // What it registered before the error works; what it holds is given back.
             state.console.log(LogLevel::Error, describe(&e));
+            control::release(state, &rel);
         }
     }
     windows::create_instances(state);
+}
+
+/// The next project opens without its editor scripts.
+static SKIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `misty --no-editor-scripts <project>`, and the Hub's "Open Without Editor Scripts": for a
+/// script that makes the editor unusable.
+pub fn skip_next() {
+    SKIP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the project opening now was asked for without editor scripts (once).
+pub fn take_skip() -> bool {
+    SKIP.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Turn editor scripts off or on for this session.
+pub fn set_enabled(state: &mut EditorState, on: bool) {
+    state.editor_scripts.enabled = on;
+    reload(state);
+    state.console.info(match on {
+        true => "Editor scripts are on.",
+        false => "Editor scripts are off. Tools > Editor Scripts (Ctrl+Shift+F12) turns them on.",
+    });
 }
 
 /// Save tool window state (the editor is closing).
@@ -587,7 +668,7 @@ fn changed(state: &mut EditorState, rescan: bool) -> Option<String> {
             api::forget_game_class(lua, &rel);
         }
     }
-    if rescan {
+    if rescan && es.enabled {
         es.last_scan = Some(Instant::now());
         let now = scan(&root);
         if now.len() != es.files.len() || now.iter().any(|f| !es.files.contains_key(f)) {

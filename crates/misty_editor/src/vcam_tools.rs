@@ -66,7 +66,9 @@ pub fn menu(ui: &mut egui::Ui, s: &mut EditorState, parent: Option<Entity>) {
             ui.separator();
         }
         if ui.button(k.label()).clicked() {
-            make(s, parent, k);
+            let what = crate::search::menu_items::Make::VirtualCamera(k);
+            let run = crate::search::menu_items::MenuRun::Make { what, parent };
+            s.push(run.action());
             ui.close();
         }
     }

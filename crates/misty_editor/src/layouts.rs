@@ -83,7 +83,7 @@ impl<'de> Deserialize<'de> for LoadedTab {
 }
 
 /// A saved dock without the tabs this editor doesn't know (`None` if unreadable or empty).
-fn dock_from(v: serde_json::Value) -> Option<DockState<Tab>> {
+pub(crate) fn dock_from(v: serde_json::Value) -> Option<DockState<Tab>> {
     let dock: DockState<LoadedTab> = serde_json::from_value(v).ok()?;
     let dock = dock.filter_map_tabs(|t| t.0);
     let any = dock.iter_all_tabs().next().is_some();

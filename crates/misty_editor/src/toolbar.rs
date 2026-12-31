@@ -7,6 +7,7 @@ use egui::{
 };
 
 use crate::actions::Action;
+use crate::editor_scripts::control::Place;
 use crate::i18n::tr;
 use crate::state::{EditorState, PlayState};
 use crate::theme;
@@ -47,6 +48,9 @@ pub fn show(ui: &mut Ui, state: &mut EditorState) {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal_centered(|ui| play_controls(ui, state));
     });
+    // Editor scripts draw in the free half before the play controls (`Overlay.Toolbar`).
+    let free = Rect::from_min_max(full.min, egui::pos2(rect.min.x - 8.0, full.max.y));
+    crate::editor_scripts::control::overlay(ui, state, Place::Toolbar, free);
 }
 
 /// Size of one play-control button.

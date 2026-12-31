@@ -354,7 +354,7 @@ extern "C" fn physics_extra(op: i32, a: u64, b: u64, v: *mut V3, x: f32, y: f32,
 
 /// `Application` and `ScreenCapture`. op 0: `CaptureScreenshot(text, superSize = arg)`;
 /// 1: `persistentDataPath` (written to `out`, returns its length); 2: `HasDefine(text)` (1/0);
-/// 3: `isEditor` (1/0). -1 outside a call from the engine (ops 0 and 1) or for an unknown op.
+/// 3: `isEditor` (1/0); 4: `SendToEditor` (`text` = a JSON array: the name, then the values). -1 outside a call from the engine (ops 0 and 1) or for an unknown op.
 extern "C" fn app(op: i32, arg: i32, input: *const u16, len: i32, out: *mut u16, cap: i32) -> i32 {
     match op {
         0 => {
@@ -366,6 +366,17 @@ extern "C" fn app(op: i32, arg: i32, input: *const u16, len: i32, out: *mut u16,
             .map_or(-1, |p| write_text(&p.to_string_lossy(), out, cap)),
         2 => i32::from(crate::build_profile::has_define(&text(input, len))),
         3 => i32::from(crate::build_profile::has_define("MISTY_EDITOR")),
+        4 => {
+            let Ok(mut all) = serde_json::from_str::<Vec<serde_json::Value>>(&text(input, len))
+            else {
+                return -1;
+            };
+            if all.is_empty() {
+                return -1;
+            }
+            let name = all.remove(0).as_str().unwrap_or_default().to_owned();
+            with_world(|w| super::editor_link::send(w, name, all)).map_or(-1, |_| 1)
+        }
         _ => -1,
     }
 }

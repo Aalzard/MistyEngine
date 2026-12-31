@@ -222,7 +222,10 @@ fn body(ui: &mut Ui, state: &mut EditorState, id: u64) {
         let Some(f) = inst.get::<Option<Function>>("OnGUI")? else {
             return Ok(None);
         };
-        super::gui::run(lua, ui, || f.call::<()>(inst.clone()))?;
+        super::api::set_current_file(lua, &info.file);
+        let r = super::gui::run(lua, ui, || f.call::<()>(inst.clone()));
+        super::api::set_current_file(lua, "");
+        r?;
         Ok::<_, mlua::Error>(Some(snapshot(&inst)))
     });
     match result {
@@ -230,7 +233,10 @@ fn body(ui: &mut Ui, state: &mut EditorState, id: u64) {
         Some(Ok(None)) => {
             ui.weak(format!("{} has no OnGUI function.", info.title));
         }
-        Some(Err(e)) => super::fail(state, &site, &e),
+        Some(Err(e)) => {
+            super::fail(state, &site, &e);
+            super::control::release(state, &info.file);
+        }
         None => {
             ui.weak("Editor scripts are not loaded.");
         }

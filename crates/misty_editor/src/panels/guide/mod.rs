@@ -23,11 +23,6 @@ pub fn show(ui: &mut Ui, s: &mut EditorState) {
     }
 }
 
-/// Help ▸ User Guide: bring the guide forward.
-pub fn open(s: &mut EditorState) {
-    s.push(crate::actions::Action::FocusTab(crate::layout::Tab::Guide));
-}
-
 /// Open chapter `id`'s example: its files are copied into the project when missing, then its
 /// scene opens (asking to save changes first) and its graph opens in the Script Graph window.
 pub fn open_example(s: &mut EditorState, id: &str) {
