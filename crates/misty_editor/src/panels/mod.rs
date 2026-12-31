@@ -7,7 +7,7 @@ pub mod audio_mixer;
 pub mod code_editor;
 mod console;
 pub(crate) mod folder_colors;
-mod game;
+pub mod game;
 pub(crate) mod hierarchy;
 pub(crate) mod inspector;
 pub(crate) use inspector::create_physics_material;

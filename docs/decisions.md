@@ -103,7 +103,9 @@ Record of choices made without asking, and why.
     familiar Time API (time, deltaTime, unscaled, frameCount, timeScale) with deltas capped at 1/3 s. Step = one
     1/60 s frame while paused, and Step in Edit mode enters Play paused. Pause before Play starts paused.
 37. **Play Maximized** swaps the dock layout for a single Game tab until Stop; Play Focused focuses the Game tab;
-    Play Unfocused leaves the layout alone.
+    Play Unfocused leaves the layout alone. **Play Full Screen** (2026-12-31) makes the editor's own window
+    borderless full screen and draws only the game while it runs (`full_screen.rs`): no second window or GPU
+    surface. Pause and Stop bring the editor back. `Screen.SetResolution` is still ignored in the editor.
 
 ## 2026-11-03 — Fixes after checkpoint 3
 
