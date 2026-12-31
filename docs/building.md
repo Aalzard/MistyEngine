@@ -34,7 +34,7 @@ Open **Edit ▸ Project Settings…** and look at two pages.
 | Run In Background | Keep playing when the window isn't focused. Off = the game pauses (good for single-player games). |
 | VSync | Wait for the monitor's refresh: smooth, no tearing. Leave it on unless you have a reason. |
 | Target Frame Rate | Only when VSync is off: a frame cap (e.g. 60). `-1` = as fast as possible. |
-| Splash Screen | Optional: your logo for a couple of seconds before the first scene. |
+| Splash Screen | Optional: your logo while the game loads, at least for its duration. Without one the window is black until the game is ready. |
 
 Players can change the screen mode and resolution from your own options menu with
 `Screen.SetResolution(width, height, FullScreenMode.Windowed)`; their choice is remembered.

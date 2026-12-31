@@ -14,6 +14,8 @@ use std::time::SystemTime;
 use crate::pak::Pak;
 
 struct Mount {
+    /// A new number for every mount ([`mount_id`]).
+    id: u64,
     root: PathBuf,
     pak: Arc<Pak>,
     /// Modification time reported for every entry (the pak never changes while mounted).
@@ -32,6 +34,7 @@ pub fn mount_bundle(root: &Path, pak: Pak) -> u64 {
     BUNDLES.write().unwrap_or_else(|e| e.into_inner()).push((
         id,
         Mount {
+            id,
             root: root.to_path_buf(),
             pak: Arc::new(pak),
             stamp: SystemTime::UNIX_EPOCH,
@@ -68,6 +71,7 @@ fn mounted() -> std::sync::RwLockReadGuard<'static, Option<Mount>> {
 /// Serve the files under `root` from `pak` (its entries are paths relative to `root`).
 pub fn mount(root: &Path, pak: Pak, stamp: SystemTime) {
     *MOUNT.write().unwrap_or_else(|e| e.into_inner()) = Some(Mount {
+        id: NEXT_BUNDLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         root: root.to_path_buf(),
         pak: Arc::new(pak),
         stamp,
@@ -77,6 +81,17 @@ pub fn mount(root: &Path, pak: Pak, stamp: SystemTime) {
 /// Back to plain file access.
 pub fn unmount() {
     *MOUNT.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Which pak is mounted now: another number after every [`mount`] (`None`: plain file access).
+pub fn mount_id() -> Option<u64> {
+    mounted().as_ref().map(|m| m.id)
+}
+
+/// Entry `key` of the mounted main pak itself (not a bundle's, not the disk's).
+pub fn read_packed(key: &str) -> Option<Vec<u8>> {
+    let pak = mounted().as_ref().map(|m| m.pak.clone())?;
+    pak.read(key).ok()
 }
 
 pub fn is_mounted() -> bool {
@@ -121,6 +136,22 @@ pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     match lookup(path) {
         Some((pak, k, _)) => pak.read(&k),
         None => std::fs::read(path),
+    }
+}
+
+/// The first `len` bytes of a file (fewer when it is shorter), without reading the rest.
+/// `None` when it is missing or packed compressed: [`read`] it then.
+pub fn read_prefix(path: impl AsRef<Path>, len: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let path = path.as_ref();
+    match lookup(path) {
+        Some((pak, k, _)) => pak.read_prefix(&k, len),
+        None => {
+            let mut out = Vec::new();
+            let file = std::fs::File::open(path).ok()?;
+            file.take(len as u64).read_to_end(&mut out).ok()?;
+            Some(out)
+        }
     }
 }
 

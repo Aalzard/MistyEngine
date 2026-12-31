@@ -226,6 +226,20 @@ impl Pak {
     }
 
     /// The original bytes of an entry.
+    /// The first `len` bytes of an entry stored uncompressed (images, models); `None` for a
+    /// compressed or missing one.
+    pub fn read_prefix(&self, path: &str, len: usize) -> Option<Vec<u8>> {
+        let e = self.entries.get(path)?;
+        if e.codec != Codec::Stored {
+            return None;
+        }
+        let mut buf = vec![0u8; e.stored.min(len as u64) as usize];
+        let mut f = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        f.seek(SeekFrom::Start(e.offset)).ok()?;
+        f.read_exact(&mut buf).ok()?;
+        Some(buf)
+    }
+
     pub fn read(&self, path: &str) -> std::io::Result<Vec<u8>> {
         let e = self.entries.get(path).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, format!("{path}: not in pak"))
@@ -291,6 +305,15 @@ mod tests {
         }
         let p = pak(true);
         assert!(p.entry("Assets/a.txt").unwrap().stored < 600);
+    }
+
+    #[test]
+    fn prefixes_read_only_stored_entries() {
+        let p = pak(true);
+        assert_eq!(p.read_prefix("Assets/b.png", 2).unwrap(), [1, 2]);
+        assert_eq!(p.read_prefix("Assets/b.png", 99).unwrap(), [1, 2, 3]);
+        assert!(p.read_prefix("Assets/a.txt", 5).is_none(), "compressed");
+        assert!(p.read_prefix("Assets/missing", 5).is_none());
     }
 
     #[test]

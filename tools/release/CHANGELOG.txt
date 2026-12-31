@@ -1,6 +1,18 @@
 Misty Engine changelog
 ======================
 
+Unreleased
+----------
+
+Built games start faster
+- A built game no longer freezes on a white window while it loads. The window opens at once
+  with your splash screen (black without one) and the game shows when it is ready. Scripts
+  and sound start then too.
+- Models and textures load on several processor cores, and compiled shaders are kept for
+  the next launch.
+- Builds carry a texture index, so the game no longer reads every source image from the
+  disk before its first frame. Build your game again to get it.
+
 0.5.4 - Real-world scale, tropical plants, console log file (December 2026)
 --------------------------------------------------------------------------
 
