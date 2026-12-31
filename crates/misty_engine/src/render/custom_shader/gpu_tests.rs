@@ -122,6 +122,22 @@ fn custom_shader_outputs_its_colour_and_errors_fall_back_to_magenta() {
     );
     assert!(px[0] > 200 && px[1] < 40 && px[2] > 200, "magenta: {px:?}");
 
+    // A shader that can't be read is reported too, once.
+    let gone = "Assets/Shaders/__test_missing.shader";
+    for _ in 0..2 {
+        let px = centre_pixel(&device, &queue, &mut renderer, custom(gone, 2000));
+        assert!(px[0] > 200 && px[1] < 40 && px[2] > 200, "magenta: {px:?}");
+    }
+    let errors = renderer.take_shader_errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with(
+            "Shader error in Assets/Shaders/__test_missing.shader: could not read the shader"
+        ),
+        "{}",
+        errors[0]
+    );
+
     // Fixing it recompiles (hot reload) and the error colour goes away.
     crate::shader_asset::set_source(
         bad,

@@ -1,5 +1,6 @@
 //! Loaded probe files shared by every view, re-read when a file changes on disk (after a bake),
-//! plus the latest captures of Realtime probes.
+//! plus the latest captures of Realtime probes. Files are read through [`crate::vfs`], so built
+//! games load them from their pak.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ static FILES: LazyLock<Mutex<HashMap<PathBuf, Entry>>> = LazyLock::new(Default::
 static REALTIME: LazyLock<Mutex<HashMap<u64, Arc<ProbeData>>>> = LazyLock::new(Default::default);
 
 fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    crate::vfs::modified(path)
 }
 
 /// The probe file at `path` (`None` when missing or unreadable).
@@ -33,7 +34,7 @@ pub fn load(path: &Path) -> Option<Arc<ProbeData>> {
         }
         e.checked = Instant::now();
         // The background file watch's stamp first; a difference is checked on disk.
-        if crate::file_watch::cached_modified(path) == e.modified || modified(path) == e.modified {
+        if crate::vfs::cached_modified(path) == e.modified || modified(path) == e.modified {
             return e.data.clone();
         }
     }
