@@ -408,6 +408,10 @@ fn world_menu_creates_terrain_and_builder_from_a_template() {
     h.get_by_label("Islands").click();
     h.run_steps(3);
     let s = h.state_mut();
+    // A menu item runs with the other queued actions, at the end of the frame.
+    for a in std::mem::take(&mut s.actions) {
+        crate::commands::apply(s, a);
+    }
     job::finish(s);
     let b = current_builder(s).expect("a builder");
     assert_eq!(s.scene.name(b), "Islands World");

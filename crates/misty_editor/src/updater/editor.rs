@@ -4,9 +4,9 @@
 use crate::scene_files::{self, AfterPrompt};
 use crate::state::EditorState;
 
-/// Once per editor frame: the updater's windows, and the close after a restart.
+/// Once per editor frame: the updater's windows (not over a full screen game), and the close after a restart.
 pub fn frame(ctx: &egui::Context, s: &mut EditorState) {
-    if super::ui::windows(ctx, &mut s.updater) {
+    if !s.full_screen() && super::ui::windows(ctx, &mut s.updater) {
         request_install(s);
     }
     if s.updater.restarting() {

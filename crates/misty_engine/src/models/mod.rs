@@ -44,7 +44,9 @@ pub use extract::{
     extract_materials_in, material_asset_path, refresh_animations,
 };
 pub use gltf_anim::SAMPLE_RATE;
-pub use settings::{AxisConversion, ClipSettings, LodSetting, ModelImporter, VectorSource};
+pub use settings::{
+    AxisConversion, ClipSettings, ForwardAxis, LodSetting, ModelImporter, VectorSource,
+};
 pub use skin::{BlendShape, MeshSkin, ModelAnimation, ModelSkin};
 
 /// Model file extensions.

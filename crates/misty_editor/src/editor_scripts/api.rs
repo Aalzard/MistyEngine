@@ -47,7 +47,9 @@ pub(crate) struct Registry {
     pub inspectors: Vec<InspectorEntry>,
     pub processors: Vec<(RegistryKey, String)>,
     /// `Editor.AddUpdate` functions.
-    pub updates: Vec<RegistryKey>,
+    pub updates: Vec<(RegistryKey, String)>,
+    /// Functions waiting for something the editor does (see `control`).
+    pub hooks: Vec<super::control::Hook>,
     /// Game script classes read for gizmos and Inspectors (`None` when it failed to load).
     pub game_classes: HashMap<String, Option<RegistryKey>>,
     /// Custom Inspector instances by (object, slot, script).
@@ -61,13 +63,13 @@ pub(crate) fn set_current_file(lua: &Lua, rel: &str) {
     }
 }
 
-fn current_file(lua: &Lua) -> String {
+pub(crate) fn current_file(lua: &Lua) -> String {
     lua.app_data_ref::<Registry>()
         .map(|r| r.current_file.clone())
         .unwrap_or_default()
 }
 
-fn registry_mut(lua: &Lua) -> Result<mlua::AppDataRefMut<'_, Registry>> {
+pub(crate) fn registry_mut(lua: &Lua) -> Result<mlua::AppDataRefMut<'_, Registry>> {
     lua.app_data_mut::<Registry>()
         .ok_or_else(|| mlua::Error::runtime("editor scripts are not loaded"))
 }
@@ -82,6 +84,11 @@ pub(crate) fn sync_registry(lua: &Lua, es: &mut EditorScripts) {
     }
     es.menus = r.menus.iter().map(|m| m.info.clone()).collect();
     es.windows = r.windows.iter().map(|w| w.info.clone()).collect();
+    es.hooks = r
+        .hooks
+        .iter()
+        .map(|h| (h.key.clone(), h.file.clone()))
+        .collect();
     es.inspectors = r.inspectors.iter().map(|i| i.script.clone()).collect();
 }
 
@@ -239,6 +246,8 @@ pub fn register(lua: &Lua) -> Result<()> {
     super::inspector::register(lua)?;
     super::prefs::register(lua)?;
     super::scene_api::register(lua)?;
+    super::control_api::register(lua)?;
+    super::settings_api::register(lua)?;
     Ok(())
 }
 
@@ -414,41 +423,43 @@ pub(crate) fn postprocess(state: &mut EditorState, paths: &[String]) {
     });
 }
 
-/// Run the `Editor.AddUpdate` functions once (each frame). A function that errors, or
-/// returns `false`, is removed.
+/// Run the `Editor.AddUpdate` functions once (each frame). One that returns `false` is removed;
+/// one that errors is too, and switches its script off.
 pub(crate) fn run_updates(state: &mut EditorState) {
-    let any = state
+    let fns: Vec<(Function, String)> = state
         .editor_scripts
         .lua
         .as_ref()
-        .and_then(|l| l.app_data_ref::<Registry>().map(|r| !r.updates.is_empty()))
-        .unwrap_or(false);
-    if !any {
+        .and_then(|lua| {
+            let r = lua.app_data_ref::<Registry>()?;
+            let all = r.updates.iter();
+            Some(
+                all.filter_map(|(k, file)| Some((fetch(lua, k)?, file.clone())))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    if fns.is_empty() {
         return;
     }
     state.editor_scripts.repaint = true;
-    super::call(state, super::CALL_BUDGET, |lua| {
-        let fns: Vec<Function> = lua
-            .app_data_ref::<Registry>()
-            .map(|r| r.updates.iter().filter_map(|k| fetch(lua, k)).collect())
-            .unwrap_or_default();
-        for f in fns {
-            let stop = match f.call::<Value>(()) {
-                Ok(Value::Boolean(false)) => true,
-                Ok(_) => false,
-                Err(e) => {
-                    let _ = with_state(lua, |st| {
-                        st.console
-                            .log(crate::console::LogLevel::Error, super::describe(&e))
-                    });
-                    true
-                }
-            };
-            if stop {
+    for (f, file) in fns {
+        if state.editor_scripts.is_off(&file) {
+            continue;
+        }
+        let result = super::call(state, super::CALL_BUDGET, |lua| {
+            set_current_file(lua, &file);
+            let r = f.call::<Value>(());
+            set_current_file(lua, "");
+            if matches!(r, Ok(Value::Boolean(false)) | Err(_)) {
                 remove_update(lua, &f);
             }
+            r
+        });
+        if let Some(Err(e)) = result {
+            super::control::switch_off(state, &file, &e);
         }
-    });
+    }
 }
 
 fn remove_update(lua: &Lua, f: &Function) {
@@ -459,7 +470,7 @@ fn remove_update(lua: &Lua, f: &Function) {
     let keys = std::mem::take(&mut r.updates);
     r.updates = keys
         .into_iter()
-        .filter(|k| {
+        .filter(|(k, _)| {
             lua.registry_value::<Function>(k)
                 .map(|g| g.to_pointer() != p)
                 .unwrap_or(false)
@@ -669,7 +680,8 @@ fn register_editor(lua: &Lua) -> Result<()> {
         "AddUpdate",
         lua.create_function(|lua, f: Function| {
             let key = lua.create_registry_value(f)?;
-            registry_mut(lua)?.updates.push(key);
+            let file = current_file(lua);
+            registry_mut(lua)?.updates.push((key, file));
             Ok(())
         })?,
     )?;

@@ -1,6 +1,55 @@
 Misty Engine changelog
 ======================
 
+0.5.5 - Full screen Play, editor control scripts, faster game start (December 2026)
+-----------------------------------------------------------------------------------
+
+Built games
+- A built game no longer freezes on a white window while it loads. The window opens at once
+  with your splash screen (black without one) and the game shows when it is ready. Scripts
+  and sound start then too, so Awake now runs after the window exists.
+- Models and textures load on several processor cores, and compiled shaders are kept for
+  the next launch.
+- Builds carry a texture index, so the game no longer reads every source image from the
+  disk before its first frame. Build your game again to get it.
+- Fix: custom shaders and Shader Graphs were solid magenta in built games, and baked
+  reflection probes were missing. Build your game again to get the fix.
+- Player.log now lists shader errors and the 3D scene's texture and decal warnings.
+
+Play Full Screen
+- New choice in the Scene Viewer's Play menu: the game alone on the whole monitor, without
+  the editor around it. Ctrl+P stops, Ctrl+Shift+P pauses and shows the editor. Alt+F4 and
+  Application.Quit stop the game and leave the editor open.
+
+Editor scripts
+- Lua files in an Editor folder can now control the editor: window, panels and layouts,
+  Game view, mouse cursor, Play mode, shortcuts, menu commands, Project Settings, Quality,
+  Preferences, and drawing over the game, the Editor Scene and the toolbar. See
+  "Controlling the editor" in docs/scripting.md.
+- Games can send messages to editor scripts: Application.SendToEditor in Lua and C#.
+- A failing editor script is switched off and its changes are put back. To start without
+  editor scripts: the project's menu in the Hub, --no-editor-scripts, or Ctrl+Shift+F12.
+- Fix: a mouse cursor hidden by the game came back in the editor's Play mode.
+
+UI (issues #35, #36)
+- OnPointerEnter and OnPointerExit for scripts on UI objects, in C# and Lua.
+- New UI Tooltip component: a text box beside the pointer after a short delay.
+- The Rect Tool and the Move tool move all selected UI objects together and keep their
+  spacing. Editing Pos X of several objects no longer changes their Pos Y.
+
+C# scripting (issue #37)
+- Instantiate by prefab path, with optional position, rotation and parent.
+
+Model import
+- Revert and Apply are always in view, also for models with a long settings list.
+- New Forward Axis setting for models that face the wrong way.
+- Apply updates the copies already placed in open scenes, and writes extracted clips again
+  after an axis or unit change (this replaces hand edits made in those clips).
+
+Particles (issue #45)
+- Fix: after Add Burst, the labels Count, Cycles, Interval and Probability were far to the
+  right of their fields.
+
 0.5.4 - Real-world scale, tropical plants, console log file (December 2026)
 --------------------------------------------------------------------------
 

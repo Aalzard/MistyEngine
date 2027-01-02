@@ -42,6 +42,7 @@ pub const SOURCES: &[(&str, &str)] = sources!(
     "csharp_rebinding.rs",
     "cursor_api.rs",
     "deadline.rs",
+    "editor_link.rs",
     "event_system_api.rs",
     "input_actions_api.rs",
     "input_api.rs",

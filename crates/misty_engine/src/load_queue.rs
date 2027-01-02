@@ -305,8 +305,24 @@ pub fn imports() -> &'static Queue {
     static QUEUE: OnceLock<Queue> = OnceLock::new();
     QUEUE.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get()) as u32;
-        Queue::new("imports", (cores / 4).clamp(1, 3))
+        let threads = match IMPORT_THREADS.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => (cores / 4).clamp(1, 3),
+            n => n,
+        };
+        Queue::new("imports", threads)
     })
+}
+
+static IMPORT_THREADS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Use most cores for asset imports: a player behind its loading screen has nothing else to
+/// do, unlike the editor. Only before the queue is first used.
+pub fn use_most_cores() {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get()) as u32;
+    IMPORT_THREADS.store(
+        cores.saturating_sub(1).clamp(1, 8),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 /// The project is closing: drop what both queues still have to do.

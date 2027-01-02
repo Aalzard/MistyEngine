@@ -404,6 +404,13 @@ pub fn load_image(path: &Path) -> Result<RgbaImage, String> {
 
 /// Pixel size of an image file without decoding it.
 pub fn image_size(path: &Path) -> Option<[u32; 2]> {
+    // A PNG says its size in its first 24 bytes: reading a whole 4K texture (10-20 MB) for it
+    // was half of what loading a built game read from the disk.
+    if let Some(head) = crate::vfs::read_prefix(path, 24)
+        && let Some(size) = png_size(&head)
+    {
+        return Some(size);
+    }
     let bytes = crate::vfs::read(path).ok()?;
     if extra_channel_layout(&bytes).is_some() {
         let mut d = tiff::decoder::Decoder::new(std::io::Cursor::new(bytes)).ok()?;
@@ -416,6 +423,16 @@ pub fn image_size(path: &Path) -> Option<[u32; 2]> {
         .into_dimensions()
         .ok()?;
     Some([w, h])
+}
+
+/// Pixel size in a PNG file's header (signature, then the IHDR chunk, always first).
+fn png_size(head: &[u8]) -> Option<[u32; 2]> {
+    if head.len() < 24 || !head.starts_with(b"\x89PNG\r\n\x1a\n") || &head[12..16] != b"IHDR" {
+        return None;
+    }
+    let int = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let size = [int(16), int(20)];
+    (size[0] > 0 && size[1] > 0).then_some(size)
 }
 
 /// Scale `img` down (Lanczos, keeping the aspect ratio) so its larger side is at most `max`.
@@ -852,6 +869,36 @@ impl TextureCache {
     /// Decode textures on the import queue from now on (see [`TextureCache::pending`]).
     pub fn set_background(&mut self, on: bool) {
         self.background = on;
+    }
+
+    /// Queue the material textures of `meshes` on the import queue before there is a renderer
+    /// ([`super::Renderer::use_textures`] hands them over).
+    pub fn preload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        meshes: &[super::MeshDraw],
+    ) {
+        let was = std::mem::replace(&mut self.background, true);
+        let mut seen = std::collections::HashSet::new();
+        for d in meshes.iter().filter(|d| d.material.custom.is_none()) {
+            let set = d.material.textures();
+            let maps = [
+                (set.albedo, TextureKind::Color),
+                (set.normal, TextureKind::Normal),
+                (set.metallic, TextureKind::Linear),
+                (set.occlusion, TextureKind::Linear),
+                (set.emission, TextureKind::Color),
+            ];
+            for (rel, kind) in maps {
+                if let Some(rel) = rel
+                    && seen.insert((rel.clone(), kind))
+                {
+                    self.texture(device, queue, &rel, kind);
+                }
+            }
+        }
+        self.background = was;
     }
 
     /// Textures queued for decoding and not picked up yet.
@@ -1575,6 +1622,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(half.texture_size_limit(256), 128);
+    }
+
+    #[test]
+    fn png_header_gives_the_size() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        RgbaImage::new(300, 7)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        assert_eq!(png_size(&png[..24]), Some([300, 7]));
+        assert_eq!(png_size(&png[..23]), None);
+        assert_eq!(png_size(&[0; 24]), None);
     }
 
     #[test]

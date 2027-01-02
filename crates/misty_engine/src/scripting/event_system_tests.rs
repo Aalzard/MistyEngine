@@ -206,3 +206,70 @@ return R
     let es_now = rig.scene.world.get::<&EventSystem>(es).unwrap().clone();
     assert!(!es_now.send_navigation_events);
 }
+
+/// One frame with the pointer at `at` (pixels, y down).
+fn hover(rig: &mut Rig, at: Vec2) -> Vec<String> {
+    rig.time.advance(0.1);
+    let input = Input {
+        screen_size: Vec2::new(800.0, 600.0),
+        mouse_position: Some(at),
+        ..Default::default()
+    };
+    rig.host.update(&mut rig.scene, &rig.time, input);
+    rig.host.take_logs().into_iter().map(|(_, t)| t).collect()
+}
+
+#[test]
+fn scripts_hear_the_pointer_enter_and_exit_their_ui_object() {
+    let src = r#"
+local L = {}
+function L:OnPointerEnter() Debug.Log("enter " .. self.gameObject.name) end
+function L:OnPointerExit() Debug.Log("exit " .. self.gameObject.name) end
+function L:Start()
+    local tip = self.gameObject:GetComponent("UITooltip")
+    if tip then
+        tip.text = "Leaves the game"
+        Debug.Log(tip.text, tip.delay)
+    end
+end
+return L
+"#;
+    let root = project(&[("Logger.lua", src)]);
+    let (mut scene, play, quit) = menu();
+    // A child graphic covers part of Play: moving between the two is no exit.
+    let icon = scene.spawn("Icon", Some(play));
+    scene.add(icon, RectTransform::sized(20.0, 20.0));
+    scene.add(icon, UiImage::default());
+    scene.add(
+        quit,
+        crate::scene::UiTooltip {
+            delay: 0.25,
+            ..Default::default()
+        },
+    );
+    let mut rig = Rig::new(scene, root);
+    let (on_play, on_quit) = (Vec2::new(330.0, 260.0), Vec2::new(400.0, 340.0));
+    assert_eq!(
+        hover(&mut rig, Vec2::new(5.0, 5.0)),
+        ["Leaves the game 0.25"]
+    );
+    assert_eq!(hover(&mut rig, on_play), ["enter Play"]);
+    assert!(hover(&mut rig, on_play).is_empty(), "only once");
+    assert!(hover(&mut rig, Vec2::new(400.0, 260.0)).is_empty(), "icon");
+    assert_eq!(hover(&mut rig, on_quit), ["exit Play", "enter Quit"]);
+    let shown = |r: &Rig| {
+        let all = r.scene.walk();
+        all.iter().any(|(e, _)| r.scene.name(*e) == "Tooltip")
+    };
+    assert!(!shown(&rig));
+    for _ in 0..4 {
+        hover(&mut rig, on_quit);
+    }
+    assert!(shown(&rig), "the Tooltip component's box");
+    assert_eq!(hover(&mut rig, Vec2::new(5.0, 5.0)), ["exit Quit"]);
+    assert!(!shown(&rig));
+    // The object goes away under the pointer: nothing left to tell.
+    hover(&mut rig, on_quit);
+    rig.scene.despawn(quit);
+    assert!(hover(&mut rig, on_quit).is_empty());
+}

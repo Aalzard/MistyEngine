@@ -182,6 +182,15 @@ pub enum SceneOp {
     SelectAll,
 }
 
+/// Play mode asked for by a script: nothing happens when it is there already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayCommand {
+    Start,
+    Stop,
+    Pause,
+    Resume,
+}
+
 /// One editor command.
 #[derive(Clone, Debug)]
 pub enum Action {
@@ -414,6 +423,12 @@ pub enum Action {
     VirtualGeometry(crate::vgeo_convert::Command),
     /// Run an editor script's menu item (its path, "Tools/Scatter Tool").
     EditorMenu(String),
+    /// A menu item with no other action of its own (Preferences, Refresh, …).
+    Menu(Box<crate::search::menu_items::MenuRun>),
+    /// This command without the editor scripts' `EditorCommands` functions.
+    Unhooked(Box<Action>),
+    /// `PlayMode.Start` … `PlayMode.Resume`.
+    Play(PlayCommand),
     /// Close a dock tab if it is open (`ToolWindow:Close()`).
     CloseTab(Tab),
 }

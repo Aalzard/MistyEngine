@@ -5,14 +5,17 @@ use std::path::PathBuf;
 use egui::{Key, KeyboardShortcut, Modifiers};
 use egui_dock::{DockArea, DockState};
 
-use crate::actions::{Action, Create};
+use crate::actions::{Action, Create, PlayCommand};
 use crate::capture::Capture;
 use crate::console::LogLevel;
+use crate::editor_scripts::control;
 use crate::layout::{self, BuiltinLayout, Tab};
 use crate::layouts::{self, Autosave, LayoutRef};
+use crate::panels::game::PLAY_FULL_SCREEN;
 use crate::panels::{PanelViewer, animation};
 use crate::project::ProjectBrowser;
 use crate::scene_files::{self, AfterPrompt};
+use crate::search::menu_items::MenuRun;
 use crate::state::{EditorState, PlayState, Tool};
 use crate::viewport::{Gpu, GpuStart};
 use crate::{
@@ -26,12 +29,12 @@ pub struct EditorApp {
     /// The renderer being made on a worker (the first frames of a project; see [`GpuStart`]).
     gpu_start: Option<GpuStart>,
     capture: Option<Capture>,
-    /// Layout to restore after "Play Maximized".
+    /// Layout to restore after "Play Maximized" and "Play Full Screen".
     saved_dock: Option<DockState<Tab>>,
     /// Error count seen so far (for Error Pause).
     errors_seen: usize,
-    /// Cursor lock / visibility last sent to the window (`Cursor.lockState` while playing).
-    cursor_applied: misty_engine::scripting::CursorState,
+    /// The mouse cursor the game and the editor scripts want, kept in force.
+    cursor: crate::cursor::CursorControl,
     /// Shader pipelines built so far (a rise schedules a pipeline cache save).
     shaders_seen: u64,
     /// When to write the pipeline cache: a few seconds after the last shader compiled.
@@ -42,6 +45,8 @@ pub struct EditorApp {
     layout_autosave: Autosave,
     /// Play mode's frame rate limit (Target Frame Rate, background window).
     play_pacer: crate::play_pacing::PlayPacer,
+    /// Play Full Screen: the window's state.
+    full_screen: crate::full_screen::FullScreen,
 }
 
 impl EditorApp {
@@ -161,12 +166,13 @@ impl EditorApp {
             capture,
             saved_dock: None,
             errors_seen: 0,
-            cursor_applied: Default::default(),
+            cursor: Default::default(),
             shaders_seen: misty_engine::render::pipelines_built(),
             pipeline_cache_due: None,
             title: String::new(),
             layout_autosave,
             play_pacer: Default::default(),
+            full_screen: Default::default(),
         }
     }
 
@@ -186,6 +192,24 @@ impl EditorApp {
         if !crate::tutorials::launch(&mut self.state, id) {
             self.state.console.warn(format!("No tutorial '{id}'."));
         }
+    }
+
+    #[cfg(test)]
+    pub fn test_state(&mut self) -> &mut EditorState {
+        &mut self.state
+    }
+
+    #[cfg(test)]
+    pub fn test_dock(&self) -> &DockState<Tab> {
+        &self.dock
+    }
+
+    /// Open the project without running its editor scripts (before the first frame).
+    pub fn without_editor_scripts(&mut self) {
+        self.state.editor_scripts.enabled = false;
+        self.state.console.info(
+            "Started without editor scripts. Tools > Editor Scripts (Ctrl+Shift+F12) turns them on.",
+        );
     }
 
     /// Report how long opening the project took (Console).
@@ -283,6 +307,7 @@ impl EditorApp {
                 };
                 self.dock = dock;
                 self.saved_dock = None;
+                s.editor_scripts.control.maximized = None;
                 s.layouts.current_name = match layout {
                     LayoutRef::Builtin(b) => b.name().to_owned(),
                     LayoutRef::User(name) => name,
@@ -310,6 +335,31 @@ impl EditorApp {
 
     /// Global keyboard shortcuts (skipped while typing in a text field).
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Editor scripts' own first; the built-in ones they switched off don't see their keys.
+        let hidden = control::shortcuts(ctx, &mut self.state);
+        self.builtin_shortcuts(ctx);
+        control::show_events(ctx, hidden);
+    }
+
+    fn builtin_shortcuts(&mut self, ctx: &egui::Context) {
+        // Full screen the keyboard is the game's, as in a build: Ctrl (crouch) + S must not
+        // save the scene. Only Play, Pause and Step stay.
+        if self.state.full_screen() {
+            for (mods, action) in [
+                (Modifiers::COMMAND | Modifiers::SHIFT, Action::TogglePause),
+                (Modifiers::COMMAND | Modifiers::ALT, Action::Step),
+                (Modifiers::COMMAND, Action::TogglePlay),
+            ] {
+                if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, Key::P))) {
+                    self.state.push(action);
+                }
+            }
+            // No game to hear Escape in Edit mode: it leaves full screen.
+            if !self.state.play.in_play_mode() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.state.set_full_screen(false);
+            }
+            return;
+        }
         // Ctrl+K toggles the search palette; while it is open it owns the keyboard.
         if self.state.search.open {
             if ctx.input_mut(|i| {
@@ -452,7 +502,8 @@ impl EditorApp {
         if !code_editor
             && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(ctrl, Key::R)))
         {
-            self.state.refresh_assets();
+            self.state
+                .push(Action::Menu(Box::new(MenuRun::RefreshAssets)));
         }
         // Transform tools: plain Q/W/E/R/T/Y, unless typing or flying with right mouse.
         let flying = flying || ctx.input(|i| i.pointer.secondary_down());
@@ -511,10 +562,39 @@ impl EditorApp {
         }
     }
 
+    /// The panels as editor scripts changed them, and scripts see them as they are now.
+    fn sync_panels(&mut self) {
+        let playing = self.state.play.in_play_mode();
+        let c = &mut self.state.editor_scripts.control;
+        if !c.take_dock(&mut self.dock, &mut self.saved_dock, playing) && c.dock.is_some() {
+            c.dock = Some(self.dock.clone());
+        }
+    }
+
     /// Apply queued commands after the UI pass.
     fn apply_actions(&mut self, ctx: &egui::Context) {
+        self.sync_panels();
         let actions = std::mem::take(&mut self.state.actions);
         for action in actions {
+            let Some(action) = play_action(action, self.state.play) else {
+                continue;
+            };
+            // Editor scripts: functions before, after or instead of a menu command.
+            let hooked = control::hooked_command(&self.state, &action);
+            let action = match action {
+                Action::Unhooked(a) => *a,
+                a => a,
+            };
+            let stops = matches!(action, Action::TogglePlay) && self.state.play.in_play_mode();
+            if !self.state.play.in_play_mode()
+                && matches!(action, Action::TogglePlay | Action::Step)
+            {
+                self.state.editor_scripts.control.before_play();
+            }
+            if !control::before_command(&mut self.state, &hooked, stops) {
+                self.sync_panels();
+                continue;
+            }
             // The Animation window's preview pose must not be saved or played.
             if matches!(
                 action,
@@ -534,8 +614,11 @@ impl EditorApp {
                 crate::panels::timeline::preview::stop_preview(&mut self.state);
             }
             if let Some(action) = commands::apply(&mut self.state, action) {
+                self.sync_panels();
                 self.apply(ctx, action);
             }
+            control::after_command(&mut self.state, &hooked);
+            self.sync_panels();
             ctx.request_repaint();
         }
     }
@@ -544,7 +627,10 @@ impl EditorApp {
     fn apply(&mut self, ctx: &egui::Context, action: Action) {
         let s = &mut self.state;
         match action {
-            Action::FocusTab(tab) => layout::focus_or_open(&mut self.dock, tab),
+            Action::FocusTab(tab) => {
+                s.editor_scripts.control.note_focus(tab);
+                layout::focus_or_open(&mut self.dock, tab)
+            }
             Action::CloseTab(tab) => {
                 if let Some(path) = self.dock.find_tab(&tab) {
                     self.dock.remove_tab(path);
@@ -616,12 +702,20 @@ impl EditorApp {
                 } else {
                     play::start(s);
                     self.errors_seen = s.console.count(LogLevel::Error);
-                    // Play Maximized: the Game view fills the window until Stop.
-                    if s.game_view.play_mode_target == 1 {
-                        self.saved_dock = Some(self.dock.clone());
-                        self.dock = DockState::new(vec![Tab::Game]);
-                    } else if s.game_view.play_mode_target == 0 {
-                        layout::focus_or_open(&mut self.dock, Tab::Game);
+                    match s.game_view.play_mode_target {
+                        // Play Maximized: the Game view fills the window until Stop.
+                        1 => {
+                            self.saved_dock = Some(self.dock.clone());
+                            self.dock = DockState::new(vec![Tab::Game]);
+                        }
+                        // Full screen the panels are not drawn; Pause shows them with the game
+                        // in view, and Stop brings back the exact layout.
+                        PLAY_FULL_SCREEN => {
+                            self.saved_dock = Some(self.dock.clone());
+                            layout::focus_or_open(&mut self.dock, Tab::Game);
+                        }
+                        0 => layout::focus_or_open(&mut self.dock, Tab::Game),
+                        _ => {}
                     }
                 }
             }
@@ -700,9 +794,13 @@ impl EditorApp {
         }
         drop(reload_scope);
         if !s.play.in_play_mode() {
+            // A script's cursor, held outside Play mode too.
+            if s.editor_scripts.control.cursor_freed && pressed_in_game(ctx, s) == Some(true) {
+                s.editor_scripts.control.game_clicked();
+            }
             {
                 misty_engine::profile_scope!("Editor.SyncCursor");
-                self.sync_cursor(ctx);
+                self.cursor.sync(ctx, s);
             }
             let s = &mut self.state;
             // Spline Extrude meshes and Spline Instantiate copies follow their splines.
@@ -778,26 +876,21 @@ impl EditorApp {
         }
         // Clicking outside the Game view gives keyboard/mouse back to the editor (not while
         // the game holds the cursor: it sits at the window centre then).
-        let locked = self.cursor_applied.lock == misty_engine::scripting::CursorLockMode::Locked;
-        if !locked
-            && let Some(p) =
-                ctx.input(|i| i.pointer.press_origin().filter(|_| i.pointer.any_pressed()))
-        {
-            s.game_view.focused = s.game_view.view_rect.contains(p);
+        let locked = self.cursor.locked();
+        if !locked && let Some(inside) = pressed_in_game(ctx, s) {
+            s.game_view.focused = inside;
+            if inside {
+                s.editor_scripts.control.game_clicked();
+            }
         }
         s.game_input = if s.game_view.focused && !ctx.egui_wants_keyboard_input() {
-            game_input::capture(ctx, s.game_view.view_rect, locked)
+            let view = s.game_view.view_rect;
+            let px = s.game_view.pixels_per_point(ctx.pixels_per_point(), view);
+            game_input::capture(ctx, view, px, locked)
         } else {
             Default::default()
         };
         s.game_input.joysticks = game_input::gamepads();
-        // Escape always gives the cursor back, whatever the scripts do.
-        if locked
-            && s.game_input.key_down("escape")
-            && let Some(r) = s.runtime.as_ref()
-        {
-            r.release_cursor();
-        }
         // Animator Controllers and clips changed outside the editor (git, another tool).
         if crate::live_reload::frame(s, Vec::new()) {
             ctx.request_repaint();
@@ -810,8 +903,9 @@ impl EditorApp {
         if let Some(motors) = s.runtime.as_ref().and_then(|r| r.take_rumble()) {
             game_input::set_rumble(motors);
         }
-        self.sync_cursor(ctx);
-        let s = &mut self.state;
+        // What the game asked of the editor's scripts, then the cursor both agree on.
+        control::after_game(s);
+        self.cursor.sync(ctx, s);
         let errors = s.console.count(LogLevel::Error);
         if s.console.error_pause && errors > self.errors_seen && s.play == PlayState::Playing {
             s.play = PlayState::Paused;
@@ -819,10 +913,11 @@ impl EditorApp {
         self.errors_seen = errors;
         if s.play == PlayState::Playing {
             let (focused, minimized) = crate::play_pacing::window(ctx);
+            let vsync = crate::full_screen::vsync(s);
             let pace = crate::play_pacing::Pace {
                 focused,
                 minimized,
-                vsync: s.game_view.vsync.unwrap_or(false),
+                vsync,
                 target_frame_rate: s
                     .project_settings
                     .player
@@ -835,34 +930,22 @@ impl EditorApp {
         }
     }
 
-    /// `Cursor.lockState` / `Cursor.visible` of the running game reach the window while the
-    /// Game view has the input; Stop, pause or a lost focus give the cursor back.
-    fn sync_cursor(&mut self, ctx: &egui::Context) {
-        use misty_engine::scripting::{CursorLockMode, CursorState};
-        let s = &self.state;
-        let wanted = match s.runtime.as_ref() {
-            Some(r) if s.play == PlayState::Playing && s.game_view.focused => r.cursor(),
-            _ => CursorState::default(),
-        };
-        if wanted == self.cursor_applied {
-            return;
-        }
-        self.cursor_applied = wanted;
-        let grab = match wanted.lock {
-            CursorLockMode::None => egui::viewport::CursorGrab::None,
-            CursorLockMode::Locked => egui::viewport::CursorGrab::Locked,
-            CursorLockMode::Confined => egui::viewport::CursorGrab::Confined,
-        };
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(wanted.visible));
-    }
-
     /// Save prompt, window-close interception and the window title.
     fn scene_file_frame(&mut self, ctx: &egui::Context) {
         let s = &mut self.state;
         // Closing the window with unsaved changes asks first (scripts, then the scene).
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && s.code_editor.cancel_close() {
+        // (A script's full screen counts while the game runs.)
+        let game = s.full_screen() || (s.play.in_play_mode() && s.window_full_screen());
+        if closing && game && !s.files.quit_confirmed {
+            // Alt+F4 closes the game, not the editor behind it.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            match s.play.in_play_mode() {
+                true => s.push_stop(),
+                false => s.set_full_screen(false),
+            }
+            ctx.request_repaint();
+        } else if closing && s.code_editor.cancel_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if closing && s.shader_graph.cancel_close() {
             // The Shader Graph window asks about its unsaved graph first.
@@ -909,8 +992,122 @@ impl EditorApp {
         }
     }
 
+    /// Play Full Screen: the game over the whole window instead of the editor.
+    fn game_only(&mut self, ui: &mut egui::Ui) {
+        misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                crate::panels::game::show_full_screen(ui, &mut self.state, self.gpu.as_mut());
+                let playing = self.state.play.in_play_mode();
+                self.full_screen.hint(ui, playing);
+            });
+    }
+
+    /// The title bar, toolbar, status bar and docked windows.
+    fn editor_panels(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
+        let bars_scope = misty_engine::profiler::Scope::begin_lazy(
+            || "Editor.Bars",
+            Some(misty_engine::profiler::Category::Others),
+        );
+        let bar_frame = egui::Frame::new()
+            .fill(theme::tab_bar_bg())
+            .inner_margin(egui::Margin::symmetric(4, 2));
+        // Editor scripts can hide each bar.
+        let bars = self.state.editor_scripts.control.bars;
+        if bars.title {
+            egui::Panel::top("menu_bar")
+                .exact_size(title_bar::HEIGHT)
+                .frame(egui::Frame::NONE)
+                .show_separator_line(false)
+                .show(ui, |ui| self.title_bar(ui, bars.menu));
+        } else if bars.menu {
+            egui::Panel::top("menus_only")
+                .frame(bar_frame)
+                .show(ui, |ui| menu_bar::show_menus(ui, &mut self.state));
+        }
+        if bars.toolbar {
+            egui::Panel::top("main_toolbar")
+                .frame(bar_frame.inner_margin(egui::Margin::symmetric(6, 4)))
+                .show(ui, |ui| toolbar::show(ui, &mut self.state));
+        }
+        if bars.status {
+            egui::Panel::bottom("status_bar")
+                .frame(bar_frame)
+                .show(ui, |ui| status_bar::show(ui, &mut self.state));
+        }
+        // "X.scene changed on disk — Reload / Keep mine" (non-modal, under the toolbar).
+        if !self.state.live.scenes.conflicts.is_empty() {
+            egui::Panel::top("scene_changed_bar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(crate::live_reload::scenes::BAR_FILL)
+                        .inner_margin(egui::Margin::symmetric(10, 4)),
+                )
+                .show(ui, |ui| {
+                    crate::live_reload::scenes::bar(ui, &mut self.state)
+                });
+        }
+        // Before the panels, so arrow keys and Enter reach the palette first.
+        crate::search::palette::show(ctx, &mut self.state);
+        drop(bars_scope);
+
+        let mut style = theme::dock_style(ctx);
+        if self.state.play.in_play_mode() {
+            // Play-mode tint, as a reminder that changes will be reverted.
+            style.tab_bar.bg_fill = theme::play_tint().gamma_multiply(0.45);
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::border()))
+            .show(ui, |ui| {
+                misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
+                if let Some(m) = self.state.editor_scripts.control.maximized {
+                    return self.maximized_panel(ui, style, m);
+                }
+                DockArea::new(&mut self.dock)
+                    .style(style)
+                    .show_leaf_collapse_buttons(false)
+                    .show_inside(
+                        ui,
+                        &mut PanelViewer {
+                            state: &mut self.state,
+                            gpu: self.gpu.as_mut(),
+                        },
+                    );
+            });
+    }
+
+    /// One panel in place of the dock (`EditorPanels.Maximize`); the dock itself stays as it is.
+    fn maximized_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        style: egui_dock::Style,
+        m: control::Maximized,
+    ) {
+        let mut viewer = PanelViewer {
+            state: &mut self.state,
+            gpu: self.gpu.as_mut(),
+        };
+        if m.tabs {
+            let mut dock = DockState::new(vec![m.tab]);
+            DockArea::new(&mut dock)
+                .id(egui::Id::new("misty_maximized_panel"))
+                .style(style)
+                .show_leaf_collapse_buttons(false)
+                .show_leaf_close_all_buttons(false)
+                .show_close_buttons(false)
+                .draggable_tabs(false)
+                .show_inside(ui, &mut viewer);
+        } else {
+            let fill = ui.visuals().panel_fill;
+            ui.painter().rect_filled(ui.max_rect(), 0.0, fill);
+            egui_dock::TabViewer::ui(&mut viewer, ui, &mut { m.tab });
+        }
+    }
+
     /// The frameless window's title bar: menus, "Misty Engine — project — scene", window buttons.
-    fn title_bar(&mut self, ui: &mut egui::Ui) {
+    fn title_bar(&mut self, ui: &mut egui::Ui, menus: bool) {
         let style = title_bar::BarStyle {
             bg: theme::tab_bar_bg(),
             text: theme::text(),
@@ -925,9 +1122,30 @@ impl EditorApp {
             .map(|p| format!("  —  {p}"))
             .collect();
         let title = title_bar::title_job(crate::branding::PRODUCT, &rest, &style);
-        title_bar::show(ui, &style, title, |ui| {
-            menu_bar::show_menus(ui, &mut self.state)
+        title_bar::show(ui, &style, title, |ui| match menus {
+            true => menu_bar::show_menus(ui, &mut self.state),
+            false => ui.max_rect().left(),
         });
+    }
+
+    /// The editor's windows and prompts over the panels.
+    fn floating_windows(&mut self, ctx: &egui::Context) {
+        crate::project_settings::show(ctx, &mut self.state);
+        crate::snap_window::show(ctx, &mut self.state);
+        crate::vcs::window::show(ctx, &mut self.state);
+        crate::vgeo_convert::show(ctx, &mut self.state);
+        crate::saveloc::show(ctx, &mut self.state);
+        crate::multiplayer::show(ctx, &mut self.state);
+        crate::mesh_builder::shape_window(ctx, &mut self.state);
+        crate::ragdoll_wizard::window(ctx, &mut self.state);
+        crate::panels::preset_window(ctx, &mut self.state);
+        crate::branding::about::show(ctx, &mut self.state.about_open);
+        crate::panels::code_editor::show_windows(ctx, &mut self.state);
+        let s = &mut self.state;
+        crate::theme::editor::show_window(ctx, &mut s.appearance, &mut s.console);
+        crate::panels::shader_graph::show_windows(ctx, &mut self.state);
+        crate::graph_prompt::show(ctx, &mut self.state);
+        crate::editor_scripts::progress_ui(ctx, &self.state);
     }
 
     /// Restart into the new build: write the restore file, start the new exe with
@@ -1028,6 +1246,25 @@ impl eframe::App for EditorApp {
         crate::repaint_log::frame(&ctx);
         crate::scene_camera::bench::frame_start(&ctx);
         self.poll_gpu_start(&ctx);
+        // Play can also end without the Play button (an update installs, the window closes).
+        if !self.state.play.in_play_mode()
+            && let Some(dock) = self.saved_dock.take()
+        {
+            self.dock = dock;
+        }
+        // Escape first: it frees the mouse before a script, a panel or the game sees the key.
+        if self.cursor.escape(&ctx, &mut self.state) {
+            self.state.editor_scripts.control.escaped();
+        }
+        // Editor scripts: what changed since the last frame, and what they changed.
+        control::begin(&ctx, &mut self.state, &self.dock);
+        self.sync_panels();
+        let full = self.state.full_screen();
+        let window_full = self.state.window_full_screen();
+        if self.full_screen.sync(&ctx, window_full) && full {
+            crate::full_screen::take_input(&ctx, &mut self.state);
+        }
+        self.state.editor_scripts.control.flush(&ctx);
         apply_vsync(&mut self.state, frame);
         self.state.ui_scale.apply(&ctx);
         // The optional Behaviour Trees package shows its menus while installed.
@@ -1058,60 +1295,14 @@ impl eframe::App for EditorApp {
         animation::preview::pre_frame(&mut self.state, ctx.input(|i| i.stable_dt));
         crate::panels::timeline::preview::pre_frame(&mut self.state, ctx.input(|i| i.stable_dt));
 
-        let bars_scope = misty_engine::profiler::Scope::begin_lazy(
-            || "Editor.Bars",
-            Some(misty_engine::profiler::Category::Others),
-        );
-        let bar_frame = egui::Frame::new()
-            .fill(theme::tab_bar_bg())
-            .inner_margin(egui::Margin::symmetric(4, 2));
-        egui::Panel::top("menu_bar")
-            .exact_size(title_bar::HEIGHT)
-            .frame(egui::Frame::NONE)
-            .show_separator_line(false)
-            .show(ui, |ui| self.title_bar(ui));
-        egui::Panel::top("main_toolbar")
-            .frame(bar_frame.inner_margin(egui::Margin::symmetric(6, 4)))
-            .show(ui, |ui| toolbar::show(ui, &mut self.state));
-        egui::Panel::bottom("status_bar")
-            .frame(bar_frame)
-            .show(ui, |ui| status_bar::show(ui, &mut self.state));
-        // "X.scene changed on disk — Reload / Keep mine" (non-modal, under the toolbar).
-        if !self.state.live.scenes.conflicts.is_empty() {
-            egui::Panel::top("scene_changed_bar")
-                .frame(
-                    egui::Frame::new()
-                        .fill(crate::live_reload::scenes::BAR_FILL)
-                        .inner_margin(egui::Margin::symmetric(10, 4)),
-                )
-                .show(ui, |ui| {
-                    crate::live_reload::scenes::bar(ui, &mut self.state)
-                });
+        // The frame's own question: Error Pause or a script may just have paused the game.
+        let full = self.state.full_screen();
+        self.state.game_view.drawn = false;
+        if full {
+            self.game_only(ui);
+        } else {
+            self.editor_panels(ui);
         }
-        // Before the panels, so arrow keys and Enter reach the palette first.
-        crate::search::palette::show(&ctx, &mut self.state);
-        drop(bars_scope);
-
-        let mut style = theme::dock_style(&ctx);
-        if self.state.play.in_play_mode() {
-            // Play-mode tint, as a reminder that changes will be reverted.
-            style.tab_bar.bg_fill = theme::play_tint().gamma_multiply(0.45);
-        }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::border()))
-            .show(ui, |ui| {
-                misty_engine::profile_scope!("Editor.Panels", misty_engine::profiler::Category::Ui);
-                DockArea::new(&mut self.dock)
-                    .style(style)
-                    .show_leaf_collapse_buttons(false)
-                    .show_inside(
-                        ui,
-                        &mut PanelViewer {
-                            state: &mut self.state,
-                            gpu: self.gpu.as_mut(),
-                        },
-                    );
-            });
 
         // Everything after the panels, by profiler scope (a stall here used to show in none).
         let after_scope = misty_engine::profiler::Scope::begin_lazy(
@@ -1184,10 +1375,7 @@ impl eframe::App for EditorApp {
             || "Editor.Windows",
             Some(misty_engine::profiler::Category::Others),
         );
-        crate::project_settings::show(&ctx, &mut self.state);
         build_settings::show(&ctx, &mut self.state);
-        crate::snap_window::show(&ctx, &mut self.state);
-        crate::vcs::window::show(&ctx, &mut self.state);
         let root = self.state.project.root.clone();
         let vcs_scope = misty_engine::profiler::Scope::begin_lazy(
             || "Editor.Vcs",
@@ -1200,19 +1388,9 @@ impl eframe::App for EditorApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(3));
         }
         drop(vcs_scope);
-        crate::vgeo_convert::show(&ctx, &mut self.state);
-        crate::saveloc::show(&ctx, &mut self.state);
-        crate::multiplayer::show(&ctx, &mut self.state);
-        crate::mesh_builder::shape_window(&ctx, &mut self.state);
-        crate::ragdoll_wizard::window(&ctx, &mut self.state);
-        crate::panels::preset_window(&ctx, &mut self.state);
-        crate::branding::about::show(&ctx, &mut self.state.about_open);
-        crate::panels::code_editor::show_windows(&ctx, &mut self.state);
-        let s = &mut self.state;
-        crate::theme::editor::show_window(&ctx, &mut s.appearance, &mut s.console);
-        crate::panels::shader_graph::show_windows(&ctx, &mut self.state);
-        crate::graph_prompt::show(&ctx, &mut self.state);
-        crate::editor_scripts::progress_ui(&ctx, &self.state);
+        if !full {
+            self.floating_windows(&ctx);
+        }
         // Last, so the tutorial card and highlight sit on top of everything drawn above.
         crate::tutorials::frame(&ctx, &mut self.state);
         drop(windows_scope);
@@ -1349,13 +1527,41 @@ impl eframe::App for EditorApp {
     }
 }
 
+/// The mouse was pressed this frame: inside the game image?
+fn pressed_in_game(ctx: &egui::Context, s: &EditorState) -> Option<bool> {
+    // From the events: after a press and a release in one (slow) frame the pointer state no
+    // longer knows where the press was.
+    let p = ctx.input(|i| {
+        i.events.iter().rev().find_map(|e| match e {
+            egui::Event::PointerButton {
+                pos, pressed: true, ..
+            } => Some(*pos),
+            _ => None,
+        })
+    })?;
+    Some(s.game_view.drawn && s.game_view.view_rect.contains(p))
+}
+
+/// `PlayMode.Start` … as the Play and Pause buttons' commands; `None` when there is nothing to
+/// do.
+fn play_action(action: Action, play: PlayState) -> Option<Action> {
+    let Action::Play(command) = action else {
+        return Some(action);
+    };
+    match (command, play) {
+        (PlayCommand::Start, PlayState::Edit)
+        | (PlayCommand::Stop, PlayState::Playing | PlayState::Paused) => Some(Action::TogglePlay),
+        (PlayCommand::Pause, PlayState::Playing) | (PlayCommand::Resume, PlayState::Paused) => {
+            Some(Action::TogglePause)
+        }
+        _ => None,
+    }
+}
+
 /// The Game view's VSync toggle (saved in `hub.json`, read once): the window's present mode
 /// follows it, switched on the next paint.
 fn apply_vsync(s: &mut crate::state::EditorState, frame: &mut eframe::Frame) {
-    let vsync = *s
-        .game_view
-        .vsync
-        .get_or_insert_with(crate::hub::config::editor_vsync);
+    let vsync = crate::full_screen::vsync(s);
     let mode = match vsync {
         true => egui_wgpu::wgpu::PresentMode::AutoVsync,
         false => egui_wgpu::wgpu::PresentMode::AutoNoVsync,

@@ -172,6 +172,7 @@ variables of type GameObject are object fields too.
 | Scrollbar (UI) | `value` (0..1), `size`, `numberOfSteps`, `interactable`, `onValueChanged` (number) |
 | InputField (UI) | `text` (filtered by the content type and limit), `characterLimit`, `contentType` (`"Standard"`, `"IntegerNumber"`, `"DecimalNumber"`, `"Password"`), `readOnly`, `interactable`, `onValueChanged` / `onEndEdit` (string) |
 | Dropdown (UI) | `value` (0-based index), `options` (array of strings; read or assign), `captionText`, `AddOptions({…})`, `ClearOptions()`, `RefreshShownValue()`, `interactable`, `onValueChanged` (integer) |
+| UITooltip (UI) | `GetComponent("UITooltip")`: `text` (rich text tags work; empty shows nothing), `delay` (seconds), `enabled`, `gameObject` |
 | ScrollRect (UI) | `horizontal`, `vertical`, `enabled`, `content` (GameObject) |
 | RawImage (UI) | `color`, `texture`, `enabled`, `gameObject` |
 | `Color` | `new(r,g,b [,a])` (0..1), `white black red green blue yellow cyan magenta gray clear`, `Lerp(a,b,t)`; `.r .g .b .a`, `* number/Color`, `==` |
@@ -679,6 +680,19 @@ Events run in the UI step of the frame (before `FixedUpdate`/`Update`). A value 
 `slider.value = 3`) is reported in the next frame's UI step rather than inside the assignment; a widget created
 this frame starts reporting from the next one. Sample: `Assets/Scenes/UIWidgetsDemo.scene` with
 `Assets/Scripts/SettingsMenu.lua`.
+
+**Hover.** Scripts on a UI object hear `OnPointerEnter()` when the pointer moves onto the object or a child of it,
+and `OnPointerExit()` when it leaves both (moving onto the button's own Text is no exit). The object, or a child,
+needs an Image, Raw Image or Text with Raycast Target on. An object that is switched off under the pointer gets no
+`OnPointerExit`; use `OnDisable` for that.
+
+```lua
+function Slot:OnPointerEnter() self.info:SetActive(true) end
+function Slot:OnPointerExit() self.info:SetActive(false) end
+```
+For a plain text box no script is needed: add **UI Tooltip** (Add Archetype ▸ UI) to the button and type the text. While
+playing, a box with it shows beside the pointer after Delay seconds, stays inside the canvas and goes when the
+pointer leaves or presses. Change it from a script with `GetComponent("UITooltip").text = item.name`.
 
 Keyboard and gamepad navigation moves the selection between selectables (each one's Navigation: Automatic,
 Horizontal, Vertical, Explicit or None). The Event System reads Navigate / Submit / Cancel from the "UI" map of
@@ -1471,7 +1485,9 @@ IEnumerator Start()
 ```
 
 **API so far:**
-- `Object`: `Instantiate(original[, position, rotation][, parent])`, `Destroy(obj[, seconds])`,
+- `Object`: `Instantiate(original[, position, rotation][, parent])`,
+  `Instantiate("Assets/Prefabs/Bullet.prefab"[, position[, rotation[, parent]]])` and
+  `Instantiate(path, parent)` (a prefab by its project path; returns the new `GameObject`), `Destroy(obj[, seconds])`,
   `FindObjectOfType<T>()`, `FindObjectsOfType<T>()`, `name`; a destroyed object `== null`.
 - `GameObject`: `Find`, `FindWithTag`, `FindGameObjectsWithTag`, `name`, `tag`, `CompareTag`,
   `activeSelf`, `activeInHierarchy`, `SetActive`, `transform`, `GetComponent<T>()`,
@@ -1689,7 +1705,10 @@ IEnumerator Start()
   `button.Select()` (also on `Toggle`, `Slider`, `InputField`). Scripts on the object the
   selection moves to / off hear `OnSelect` / `OnDeselect` (and the selected one `OnCancel`),
   with no parameter or a `BaseEventData` (`selectedObject`, `Use()`); `ISelectHandler`,
-  `IDeselectHandler` and `ICancelHandler` declare them.
+  `IDeselectHandler` and `ICancelHandler` declare them. `OnPointerEnter` / `OnPointerExit` (no
+  parameter or a `PointerEventData`: `pointerEnter`, `position`; `IPointerEnterHandler`,
+  `IPointerExitHandler`) say when the pointer moves onto / off a UI object, and `UITooltip`
+  (`text`, `delay`, `enabled`) is its ready-made tooltip box (see Hover above).
 - Math: `Vector2`, `Vector3`, `Quaternion` (`Euler`, `AngleAxis`, `LookRotation`, `Slerp`,
   `Lerp`, `RotateTowards`, `FromToRotation`, `Inverse`, `Angle`), `Mathf` (with `SmoothDamp`,
   `MoveTowards`, `Repeat`, `PingPong`, `DeltaAngle`, …), `Random` (`Range`, `value`,
@@ -1732,7 +1751,7 @@ MenuItem("Tools/Align to Floor", alignSelection, {
 ```
 A new top-level name ("Tools") becomes a menu between Component and Window; a path under a built-in menu
 ("GameObject/My Item") goes at the end of that menu; more slashes make submenus. Every item is in the
-Ctrl+K search too. Built-in shortcuts win over script ones.
+Ctrl+K search too. Built-in shortcuts win over a menu item's; `Shortcut.Register` (below) wins over both.
 
 ### Tool windows
 ```lua
@@ -1827,6 +1846,219 @@ Editor.AddUpdate(function()
         Undo.EndGroup()
         return false
     end
+end)
+```
+
+### Controlling the editor
+Editor scripts can also change the editor itself: its window, panels, cursor, Play mode, shortcuts, menu
+commands and settings. No new engine version is needed for that, only a Lua file in an `Editor` folder.
+
+Two complete samples are in `docs/samples/editor/`. Copy them to `Assets/Editor/`:
+
+- `FullScreenGame.lua`: F11 while playing fills the whole monitor with the game. F11 again, or Stop, brings
+  the layout back.
+- `HiddenMouse.lua`: while playing, the mouse is hidden and locked at the centre of the game. Esc shows it, a
+  click in the game hides it again.
+
+**What always holds**
+- A script whose function fails is **switched off**: the error is in the Console, none of its hooks run until
+  the file is saved again, and the window, bars, panels and cursor it changed go back to normal.
+- **Esc always frees the mouse.** It stays free until a click in the Scene Viewer, or until a script takes it
+  again in a shortcut or menu item you used.
+- **Stop always restores** the window, bars, maximized panel, layout and cursor from before Play. Ctrl+P always
+  stops, whatever a script does with that key.
+- **Ctrl+Shift+F12** (Tools ▸ Editor Scripts) turns all editor scripts off, and on again. To open a project
+  without them, use ⋯ ▸ Open Without Editor Scripts in the Hub, or `misty --no-editor-scripts <project>`.
+- A misspelt property (`EditorWindow.fulScreen`) is an error, not a silent nil.
+
+#### EditorWindow
+Sizes and positions are in pixels.
+```lua
+EditorWindow.fullScreen = true            -- borderless, the whole monitor
+EditorWindow.maximized = false            -- also: minimized
+EditorWindow.SetSize(1600, 900)           -- or .width / .height
+EditorWindow.SetPosition(100, 50)         -- or .x / .y
+EditorWindow.titleBar = false             -- also: menuBar, toolBar, statusBar
+EditorWindow.Focus()                      -- bring the editor to the front
+if EditorWindow.focused then
+    Debug.Log(EditorWindow.monitorWidth .. " x " .. EditorWindow.monitorHeight)
+end
+Debug.Log(EditorWindow.scale)             -- pixels per interface point (1.5 at 150 %)
+```
+Everything can be read. `focused`, `monitorWidth`, `monitorHeight` and `scale` can't be set. With the title
+bar hidden, the menus get a strip of their own unless `menuBar` is off too.
+
+#### EditorPanels
+A panel is named by its title ("Scene Viewer"), its old title ("Game"), its key ("game") or the title of a
+tool window.
+```lua
+for _, p in ipairs(EditorPanels.List()) do Debug.Log(p.name, p.key, p.open, p.visible) end
+EditorPanels.Open("Lighting")             -- does nothing when it is open
+EditorPanels.Focus("Console")             -- opens it if needed, and brings it to the front
+EditorPanels.Close("Profiler")
+if EditorPanels.IsOpen("Console") and not EditorPanels.IsVisible("Console") then
+    EditorPanels.Focus("Console")         -- open, but behind another tab
+end
+
+EditorPanels.Maximize("Scene Viewer")     -- fills the window in place of the panels
+EditorPanels.Maximize("Scene Viewer", { toolbar = false, tabs = false })   -- only the game
+Debug.Log(EditorPanels.Maximized())       -- "Scene Viewer", or nil
+EditorPanels.Unmaximize()
+
+local layout = EditorPanels.SaveLayout()  -- a text: panels, maximized panel and bars
+EditorPanels.RestoreLayout(layout)        -- exactly as it was
+EditorPanels.LoadLayout("Wide")           -- a layout of Window > Layouts
+```
+Keep a layout for next time with `EditorPrefs.SetString("my layout", EditorPanels.SaveLayout())`.
+
+#### GameView
+The Scene Viewer panel.
+```lua
+GameView.focused = true                   -- keyboard and mouse go to the game
+GameView.SetResolution(1920, 1080)        -- the game renders at this size; no values: the panel's
+GameView.renderScale = 0.5                -- in place of the Quality level's; nil gives it back
+GameView.vsync = false
+GameView.mute = true
+GameView.playTarget = "Maximized"         -- "Focused", "Maximized", "Unfocused", "FullScreen"
+GameView.aspect = "16:9"                  -- or "Free Aspect", "16:10", "4:3", "5:4"
+GameView.stats = true                     -- also: gizmos
+GameView.toolbar = false                  -- the panel's own toolbar
+Debug.Log(GameView.width .. " x " .. GameView.height)   -- of the game image, in pixels
+```
+`renderScale`, the resolution, `vsync` and `mute` set here last until the editor closes.
+
+#### EditorCursor
+What a script sets here stays in force every frame, over the game's own `Cursor`, until it is changed. The
+editor's interface can't show the cursor again, and a lock that Windows or another program drops is taken again.
+```lua
+EditorCursor.Hide()                       -- or EditorCursor.hidden = true
+EditorCursor.Show()                       -- shown even if the game hides it
+EditorCursor.Lock()                       -- held at the centre of the Scene Viewer; or .locked = true
+EditorCursor.Confine()                    -- stays inside the window; or .confined = true
+EditorCursor.Unlock()
+EditorCursor.Release()                    -- the game decides again
+if EditorCursor.freed then Debug.Log("Esc was pressed") end
+```
+While another program is in front, the mouse is always free. It is taken again when you come back.
+
+#### PlayMode
+```lua
+PlayMode.Start()                          -- nothing happens if it plays already
+PlayMode.Pause()
+PlayMode.Resume()
+PlayMode.Step()                           -- one frame, then paused
+PlayMode.Stop()
+Debug.Log(PlayMode.state)                 -- "Edit", "Playing" or "Paused"
+if PlayMode.isPlaying and not PlayMode.isPaused then Debug.Log("running") end
+```
+These take effect at the end of the frame.
+
+#### Events
+```lua
+local function hello() Debug.Log("Play started") end
+Editor.On("PlayEntered", hello)
+Editor.Off("PlayEntered", hello)          -- without a function: all of them
+```
+
+| Event | Values | When |
+|---|---|---|
+| `PlayEntered`, `PlayExited` | | Play started; Play ended and the layout is back |
+| `Paused`, `Resumed` | | |
+| `WindowFocus` | `focused` | the editor window got or lost the focus |
+| `GameViewFocus` | `focused` | the game got or lost the keyboard and mouse |
+| `GameViewClick` | | a click in the Scene Viewer while the mouse is not locked |
+| `CursorFreed` | | Esc freed the mouse |
+| `ScreenRequest` | `width, height, fullScreen, mode` | the game called `Screen.SetResolution` or set `Screen.fullScreen` |
+
+#### Shortcut
+```lua
+Shortcut.Register("F11", toggleFullScreen, "Playing")   -- "Editing", "Playing" or "Always" (the default)
+Shortcut.Register("Ctrl+S", mySave)       -- a script's shortcut wins over the built-in one
+Shortcut.Unregister("Ctrl+S")             -- the built-in one works again
+Shortcut.Disable("Ctrl+B")                -- switch a built-in shortcut off
+Shortcut.Enable("Ctrl+B")
+```
+A key held down counts once. While you type in a text field, plain keys and the editing keys (Ctrl+C, Ctrl+Z, …)
+stay with the field; function keys always work. While the game has the keyboard, a registered key does not
+reach the game.
+
+#### EditorCommands
+Every item of the menu bar, by its path.
+```lua
+for _, c in ipairs(EditorCommands.List()) do Debug.Log(c.path, c.title, c.shortcut) end
+EditorCommands.Run("File/Save")
+EditorCommands.Before("File/Save", function()
+    if not ready then return false end    -- false: the command does not run
+end)
+EditorCommands.After("File/Build And Run", function() Debug.Log("Build started") end)
+EditorCommands.Replace("Edit/Duplicate", function()
+    Debug.Log("Duplicating")
+    EditorCommands.Run("Edit/Duplicate")  -- in here, this is the editor's own command
+end)
+EditorCommands.Reset("Edit/Duplicate")    -- forget every function for it
+```
+The functions also run for the command's shortcut, toolbar button and Ctrl+K entry. `Run` takes effect at the
+end of the frame. Nothing can stop Stop: functions for "Edit/Play" run, but the game still ends.
+
+#### ProjectSettings, EditorQuality, EditorPreferences
+```lua
+for _, name in ipairs(ProjectSettings.List()) do Debug.Log(name) end
+ProjectSettings.Set("physics.gravity", Vector3.new(0, -20, 0))
+Debug.Log(ProjectSettings.Get("physics.gravity")[2])       -- lists come back as { x, y, z }
+ProjectSettings.Set("player.company_name", "My Studio")    -- player.companyName works too
+
+for _, level in ipairs(EditorQuality.Levels()) do Debug.Log(level) end
+EditorQuality.level = "Low"                                -- the level shown now
+EditorQuality.Set("shadow_distance", 80)                   -- in the level shown now
+EditorQuality.Set("shadow_distance", 200, "Ultra")         -- or in a named one
+Debug.Log(EditorQuality.Get("shadow_distance", "Ultra"))
+
+for _, name in ipairs(EditorPreferences.List()) do Debug.Log(name) end
+EditorPreferences.Set("autosave_minutes", 10)
+Debug.Log(EditorPreferences.Get("code_editor.font_size"))
+```
+Changes are saved like the ones made in the settings windows. A name or a value that doesn't fit is an error.
+
+#### Overlay
+Draw over the game, the Editor Scene or the free part of the toolbar, every frame that part is drawn. All `GUI`
+functions work here.
+```lua
+Overlay.GameView(function(width, height)
+    GUI.Rect(10, 10, 200, 24, Color.new(0, 0, 0, 0.6))     -- x, y, width, height, colour
+    GUI.Text(16, 14, "Test build", 14, Color.new(1, 1, 1)) -- x, y, text, size, colour
+    GUI.Line(0, height / 2, width, height / 2)             -- x1, y1, x2, y2 [, colour [, thickness]]
+    GUI.Area(10, 50, 160, 60, function()                   -- place controls by hand
+        if GUI.Button("Restart level") then restart() end
+    end)
+end)
+Overlay.SceneView(function(width, height) GUI.Label("Level 3") end)
+local function bar() if GUI.Button("Deploy") then deploy() end end
+Overlay.Toolbar(bar)
+Overlay.Remove(bar)
+```
+Positions are in interface points from the top left of the view.
+
+#### From the game to the editor
+`Application.SendToEditor(name, values…)` in a game script reaches `Editor.OnMessage(name, fn)` in an editor
+script. Numbers, booleans, strings, nil, Vector3, Color and tables of them can be sent. A built game ignores
+the call.
+```lua
+-- Assets/Scripts/Goal.lua (the game)
+Application.SendToEditor("level done", 3, 41.7)
+
+-- Assets/Editor/Progress.lua (the editor)
+Editor.OnMessage("level done", function(level, seconds)
+    Debug.Log("Level " .. level .. " took " .. seconds .. " s")
+end)
+```
+From C#: `Application.SendToEditor("level done", 3, 41.7f);`
+
+`Screen.SetResolution` and `Screen.fullScreen` do nothing by themselves in the editor, since the Scene Viewer
+has no window of its own. A script can answer them. A built game keeps its normal behaviour.
+```lua
+Editor.On("ScreenRequest", function(width, height, fullScreen, mode)
+    GameView.SetResolution(width, height)
+    EditorWindow.fullScreen = fullScreen  -- mode: "FullScreenWindow", "Windowed", …
 end)
 ```
 

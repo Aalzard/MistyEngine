@@ -615,6 +615,11 @@ impl Runtime {
         self.host.release_cursor();
     }
 
+    /// Messages scripts sent to the editor's own scripts (`Application.SendToEditor`).
+    pub fn take_editor_messages(&self) -> Vec<crate::scripting::editor_link::EditorMessage> {
+        self.host.take_editor_messages()
+    }
+
     /// Gamepad motor speeds scripts asked for since the last call: (slot, low, high).
     pub fn take_rumble(&self) -> Option<Vec<(usize, f32, f32)>> {
         self.host.take_rumble()

@@ -14,6 +14,7 @@ const THUMB: egui::Vec2 = egui::vec2(88.0, 50.0);
 /// What a row asked for.
 enum RowAction {
     Open(PathBuf),
+    OpenWithoutScripts(PathBuf),
     Reveal(PathBuf),
     Remove(PathBuf),
     Locate(PathBuf),
@@ -85,6 +86,10 @@ pub fn show(ui: &mut egui::Ui, hub: &mut Hub) {
         });
     match action {
         Some(RowAction::Open(path)) => hub.open_project(&path),
+        Some(RowAction::OpenWithoutScripts(path)) => {
+            crate::editor_scripts::skip_next();
+            hub.open_project(&path);
+        }
         Some(RowAction::Reveal(path)) => {
             if let Err(e) = crate::explorer::show(&path, crate::explorer::Reveal::Select) {
                 hub.notice = Some(format!("Could not show {}: {e}", path.display()));
@@ -206,6 +211,16 @@ fn row(
                     .clicked()
             {
                 action = Some(RowAction::Reveal(r.path.clone()));
+            }
+            if exists
+                && ui
+                    .button(tr!("Open Without Editor Scripts"))
+                    .on_hover_text(tr!(
+                        "For a project whose own editor scripts make the editor unusable"
+                    ))
+                    .clicked()
+            {
+                action = Some(RowAction::OpenWithoutScripts(r.path.clone()));
             }
             if !exists && ui.button(tr!("Locate…")).clicked() {
                 action = Some(RowAction::Locate(r.path.clone()));

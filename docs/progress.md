@@ -116,7 +116,8 @@
 
 ### Done
 - Play (Ctrl+P / ▶): snapshot of scene + selection + undo history; editor tint (blue tab strip, highlighted ▶);
-  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused).
+  focuses the Game view (Play Focused), maximises it (Play Maximized) or leaves the layout (Play Unfocused),
+  or covers the monitor with only the game (Play Full Screen; Pause and Stop show the editor again).
 - Stop: everything changed during Play is reverted; edit-mode undo history comes back.
 - Pause (Ctrl+Shift+P): freezes time; can be armed before Play to start paused. Step (Ctrl+Alt+P): one frame.
 - Console: Clear on Play, Error Pause.
@@ -2693,7 +2694,7 @@ An earlier run while the machine was busy gave the same ordering (48 → 42 → 
 - FBX import through ufbx (binary and ASCII): meshes per material part, hierarchy, skins and skeleton, blend
   shapes, baked animation stacks, PBR-mapped materials with resolved or embedded textures. FBX models are
   read-only prefabs with Skinned Mesh Renderers and an Animation, like `.glb` ones.
-- Model import settings in the Inspector (Revert / Apply): Scale Factor, Convert Units, Axis Conversion,
+- Model import settings in the Inspector (Revert / Apply): Scale Factor, Convert Units, Axis Conversion, Forward Axis,
   Normals (Import / Calculate with Smoothing Angle / None), Tangents, Read/Write, Generate Lightmap UVs,
   Virtual Geometry, Generate LODs (vgeo simplifier, LOD Group on instances), Extract Materials… to a folder,
   clip splitting by frame range with a clip preview.
@@ -6828,3 +6829,63 @@ From tester issues #30, #31 and #32.
 - Tests: `csharp_assets_tests.rs` (both C# APIs, raycast to a material, null sound device),
   `console_file_tests.rs` (export, uncut lines, dropped lines, errors written through,
   previous log, size limit, unwritable folder).
+
+## Model import: Apply in view, Forward Axis (branch claude/project-thread-0q94hq)
+
+From a tester: no Apply button after changing the axis of a model with a mesh and animation,
+and no way to fix a model that faces the wrong way.
+
+- The Inspector of an asset (other than a material) did not scroll, so what did not fit in the
+  panel could not be reached; the clip preview pushed a model's Revert / Apply out of it. Model
+  settings now scroll with the buttons fixed below ("Not applied yet" while something waits);
+  the other assets without a scrolling part of their own (`scrolls_itself`) scroll whole.
+- **Forward Axis** (+Z, -Z, +X, -X): which way the model's front points in the file; the import
+  turns it onto +Z. Models of several nodes turn their top nodes, a model of one node turns its
+  mesh, so the placed object's forward is always the model's front (`process::turn_forward`).
+- **Apply reaches placed copies**: `model_import::follow_settings` brings the copies in the open
+  scenes up to date (overrides, position and rotation kept; one undo step). The model's cached
+  prefab was only read again when the model file changed, not its `.meta`.
+- Apply writes the extracted clips again when the axes, Forward Axis or Convert Units changed,
+  not only for Scale Factor and the clip list: the old clips posed the model the old way.
+
+## Editor scripts control the editor (branch claude/project-thread-zbockr, on top of Play Full Screen)
+
+- New Lua tables for files in an `Editor` folder: `EditorWindow`, `EditorPanels`, `GameView`, `EditorCursor`,
+  `PlayMode`, `Shortcut`, `EditorCommands`, `ProjectSettings`, `EditorQuality`, `EditorPreferences`, `Overlay`,
+  `Editor.On/Off/OnMessage`, and placed drawing in `GUI` (`Rect`, `Line`, `Text`, `Area`). Reference:
+  `docs/scripting.md`, "Controlling the editor". Code: `editor_scripts/control.rs`, `control_api.rs`,
+  `settings_api.rs`.
+- Game side: `Application.SendToEditor(name, values…)` in Lua and C#; `Screen.SetResolution` and
+  `Screen.fullScreen` reach the `ScreenRequest` event (`scripting/editor_link.rs`).
+- **Cursor fix**: a cursor the game hides stayed visible, because egui-winit shows it again when the icon
+  changes. The icon is now `None` at the end of every frame while hidden, and a lock the system dropped is
+  taken again (`cursor.rs`; on Windows from `GetClipCursor` / `GetCursorInfo`).
+- Safety: a failing script is switched off and what it changed goes back; Esc frees the mouse; Stop restores
+  window, layout and cursor; Start without editor scripts (Hub ⋯ menu, `--no-editor-scripts`, Ctrl+Shift+F12).
+- Every menu item is a command with a path, so the menu bar, shortcuts, Ctrl+K and scripts share one list.
+- Samples: `docs/samples/editor/FullScreenGame.lua`, `HiddenMouse.lua`. Checked in a real window on Linux
+  (X11, 10 s of fast mouse movement); **not checked on Windows**.
+
+## Built games load behind their window (branch claude/project-thread-8f9ukb)
+
+A built game with 250 4K textures opened a white window, not even full screen yet, and froze on it
+until its first frame was finished: everything loaded in one go on the main thread.
+
+- **Window first** (`misty_player/src/loading.rs`): the window opens hidden, is drawn (splash image
+  or its background colour) and then shown. Loading happens in short turns of the event loop, so
+  Windows never calls the game Not Responding for it.
+- **On other threads**: the renderer is made, and draws the first view once unseen, on a worker
+  (only the shaders the game needs are compiled); models and textures are read on the import
+  queue (up to 8 threads in the player instead of one).
+- **The game starts when it is ready**: `Awake`, physics and sound begin after the first scene's
+  textures and shaders are there (`Game::read_first_scene`, `Game::start_first_scene`). What
+  `Awake` spawned loads too, then up to 8 unseen frames let exposure, TAA and GI settle.
+- **Less to read**: a player read each PNG three times (its size twice, then to hash it for the
+  texture cache's key). A PNG's size now comes from its first 24 bytes, and builds pack
+  `Library/TextureIndex.json` (texture and settings → cache key), so the source image isn't read
+  at all. Test game with 60 4K textures: 4,371 MB → 193 MB read. Rebuild a game to get the index.
+- **Compiled shaders are kept** in the player's user folder (`ShaderCache`, Vulkan), like the
+  editor's.
+- `Player.log` says `Loaded in 2.1 s`.
+- Not done: `SceneManager.LoadScene` later in the game still loads in place; the PNGs are still
+  packed (they are only read when a graphics card can't use the compressed blocks, or by scripts).

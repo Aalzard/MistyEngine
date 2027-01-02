@@ -55,10 +55,18 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <li><a href="#behaviourtree">BehaviourTree</a></li>
 <li><a href="#color">Color</a></li>
 <li><a href="#debug">Debug</a></li>
+<li><a href="#editor">Editor</a></li>
+<li><a href="#editorcommands">EditorCommands</a></li>
+<li><a href="#editorcursor">EditorCursor</a></li>
+<li><a href="#editorpanels">EditorPanels</a></li>
+<li><a href="#editorpreferences">EditorPreferences</a></li>
+<li><a href="#editorquality">EditorQuality</a></li>
+<li><a href="#editorwindow">EditorWindow</a></li>
 <li><a href="#eventsystem">EventSystem</a></li>
 <li><a href="#forcemode">ForceMode</a></li>
 <li><a href="#forcemode2d">ForceMode2D</a></li>
 <li><a href="#gameobject">GameObject</a></li>
+<li><a href="#gameview">GameView</a></li>
 <li><a href="#impulse">Impulse</a></li>
 <li><a href="#input">Input</a></li>
 <li><a href="#inputactions">InputActions</a></li>
@@ -69,9 +77,12 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <li><a href="#mathf">Mathf</a></li>
 <li><a href="#navmesh">NavMesh</a></li>
 <li><a href="#network">Network</a></li>
+<li><a href="#overlay">Overlay</a></li>
 <li><a href="#physics">Physics</a></li>
 <li><a href="#physics2d">Physics2D</a></li>
 <li><a href="#playerprefs">PlayerPrefs</a></li>
+<li><a href="#playmode">PlayMode</a></li>
+<li><a href="#projectsettings">ProjectSettings</a></li>
 <li><a href="#qualitysettings">QualitySettings</a></li>
 <li><a href="#ragdoll">Ragdoll</a></li>
 <li><a href="#recorder">Recorder</a></li>
@@ -83,6 +94,7 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <li><a href="#screen">Screen</a></li>
 <li><a href="#screencapture">ScreenCapture</a></li>
 <li><a href="#sendmessageoptions">SendMessageOptions</a></li>
+<li><a href="#shortcut">Shortcut</a></li>
 <li><a href="#terrain">Terrain</a></li>
 <li><a href="#time">Time</a></li>
 <li><a href="#transformgroup">TransformGroup</a></li>
@@ -157,6 +169,7 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <li><a href="#type-transform">Transform (object)</a></li>
 <li><a href="#type-transformgroup">TransformGroup (object)</a></li>
 <li><a href="#type-uievent">UiEvent (object)</a></li>
+<li><a href="#type-uitooltip">UITooltip (object)</a></li>
 <li><a href="#type-vector3">Vector3 (object)</a></li>
 <li><a href="#type-videoplayer">VideoPlayer (object)</a></li>
 <li><a href="#type-virtualcamera">VirtualCamera (object)</a></li>
@@ -294,6 +307,11 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="sig">Application.Quit()</div>
 <div class="meta">function · source: <code>api.rs</code></div>
 <p>Close the built game</p>
+</div>
+<div class="entry" data-key="application.sendtoeditor(name, values...) send values to an editor script's editor.onmessage (does nothing in a built game)">
+<div class="sig">Application.SendToEditor(name, values...)</div>
+<div class="meta">function</div>
+<p>Send values to an editor script's Editor.OnMessage (does nothing in a built game)</p>
 </div>
 <div class="entry" data-key="application.isdedicatedserver true in a dedicated server build (headless, no window or audio)">
 <div class="sig">Application.isDedicatedServer</div>
@@ -493,6 +511,314 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <p>Write a warning to the Console</p>
 </div>
 </section>
+<section id="editor">
+<h2>Editor</h2>
+<p>Editor scripts: events and messages from the game</p>
+<div class="entry" data-key="editor.off(event [, function]) forget one or all functions of an event">
+<div class="sig">Editor.Off(event [, function])</div>
+<div class="meta">function</div>
+<p>Forget one or all functions of an event</p>
+</div>
+<div class="entry" data-key="editor.on(event, function) run code on an event (&quot;playentered&quot;, &quot;playexited&quot;, &quot;paused&quot;, …)">
+<div class="sig">Editor.On(event, function)</div>
+<div class="meta">function</div>
+<p>Run code on an event (&quot;PlayEntered&quot;, &quot;PlayExited&quot;, &quot;Paused&quot;, …)</p>
+</div>
+<div class="entry" data-key="editor.onmessage(name, function(values...)) receive application.sendtoeditor">
+<div class="sig">Editor.OnMessage(name, function(values...))</div>
+<div class="meta">function</div>
+<p>Receive Application.SendToEditor</p>
+</div>
+</section>
+<section id="editorcommands">
+<h2>EditorCommands</h2>
+<p>Editor scripts: run, extend or replace any menu item</p>
+<div class="entry" data-key="editorcommands.after(path, function) run code after a menu item">
+<div class="sig">EditorCommands.After(path, function)</div>
+<div class="meta">function</div>
+<p>Run code after a menu item</p>
+</div>
+<div class="entry" data-key="editorcommands.before(path, function) run code before a menu item; return false to cancel it">
+<div class="sig">EditorCommands.Before(path, function)</div>
+<div class="meta">function</div>
+<p>Run code before a menu item; return false to cancel it</p>
+</div>
+<div class="entry" data-key="editorcommands.list() every menu item: { path, title, shortcut }">
+<div class="sig">EditorCommands.List()</div>
+<div class="meta">function</div>
+<p>Every menu item: { path, title, shortcut }</p>
+</div>
+<div class="entry" data-key="editorcommands.replace(path, function) run code in place of a menu item">
+<div class="sig">EditorCommands.Replace(path, function)</div>
+<div class="meta">function</div>
+<p>Run code in place of a menu item</p>
+</div>
+<div class="entry" data-key="editorcommands.reset(path) forget every function for a menu item">
+<div class="sig">EditorCommands.Reset(path)</div>
+<div class="meta">function</div>
+<p>Forget every function for a menu item</p>
+</div>
+<div class="entry" data-key="editorcommands.run(path) run a menu item (&quot;file/save&quot;)">
+<div class="sig">EditorCommands.Run(path)</div>
+<div class="meta">function</div>
+<p>Run a menu item (&quot;File/Save&quot;)</p>
+</div>
+</section>
+<section id="editorcursor">
+<h2>EditorCursor</h2>
+<p>Editor scripts: hide, show, lock and free the mouse cursor</p>
+<div class="entry" data-key="editorcursor.confine() keep the mouse inside the window">
+<div class="sig">EditorCursor.Confine()</div>
+<div class="meta">function</div>
+<p>Keep the mouse inside the window</p>
+</div>
+<div class="entry" data-key="editorcursor.hide() hide the cursor until it is changed">
+<div class="sig">EditorCursor.Hide()</div>
+<div class="meta">function</div>
+<p>Hide the cursor until it is changed</p>
+</div>
+<div class="entry" data-key="editorcursor.lock() hold the mouse at the centre of the scene viewer">
+<div class="sig">EditorCursor.Lock()</div>
+<div class="meta">function</div>
+<p>Hold the mouse at the centre of the Scene Viewer</p>
+</div>
+<div class="entry" data-key="editorcursor.release() let the game decide again">
+<div class="sig">EditorCursor.Release()</div>
+<div class="meta">function</div>
+<p>Let the game decide again</p>
+</div>
+<div class="entry" data-key="editorcursor.show() show the cursor even if the game hides it">
+<div class="sig">EditorCursor.Show()</div>
+<div class="meta">function</div>
+<p>Show the cursor even if the game hides it</p>
+</div>
+<div class="entry" data-key="editorcursor.unlock() let the mouse move freely">
+<div class="sig">EditorCursor.Unlock()</div>
+<div class="meta">function</div>
+<p>Let the mouse move freely</p>
+</div>
+<div class="entry" data-key="editorcursor.confined is the mouse kept inside the window">
+<div class="sig">EditorCursor.confined</div>
+<div class="meta">property</div>
+<p>Is the mouse kept inside the window</p>
+</div>
+<div class="entry" data-key="editorcursor.freed true after esc freed the mouse (read only)">
+<div class="sig">EditorCursor.freed</div>
+<div class="meta">property</div>
+<p>True after Esc freed the mouse (read only)</p>
+</div>
+<div class="entry" data-key="editorcursor.hidden is the cursor hidden">
+<div class="sig">EditorCursor.hidden</div>
+<div class="meta">property</div>
+<p>Is the cursor hidden</p>
+</div>
+<div class="entry" data-key="editorcursor.locked is the mouse locked">
+<div class="sig">EditorCursor.locked</div>
+<div class="meta">property</div>
+<p>Is the mouse locked</p>
+</div>
+</section>
+<section id="editorpanels">
+<h2>EditorPanels</h2>
+<p>Editor scripts: open, close, focus and maximize panels, save and restore the layout</p>
+<div class="entry" data-key="editorpanels.close(name) close a panel">
+<div class="sig">EditorPanels.Close(name)</div>
+<div class="meta">function</div>
+<p>Close a panel</p>
+</div>
+<div class="entry" data-key="editorpanels.focus(name) open a panel if needed and bring it to the front">
+<div class="sig">EditorPanels.Focus(name)</div>
+<div class="meta">function</div>
+<p>Open a panel if needed and bring it to the front</p>
+</div>
+<div class="entry" data-key="editorpanels.isopen(name) true when the panel is open, also behind another tab">
+<div class="sig">EditorPanels.IsOpen(name)</div>
+<div class="meta">function</div>
+<p>True when the panel is open, also behind another tab</p>
+</div>
+<div class="entry" data-key="editorpanels.isvisible(name) true when the panel is open and in front">
+<div class="sig">EditorPanels.IsVisible(name)</div>
+<div class="meta">function</div>
+<p>True when the panel is open and in front</p>
+</div>
+<div class="entry" data-key="editorpanels.list() every panel: { name, key, open, visible }">
+<div class="sig">EditorPanels.List()</div>
+<div class="meta">function</div>
+<p>Every panel: { name, key, open, visible }</p>
+</div>
+<div class="entry" data-key="editorpanels.loadlayout(name) use a layout of window &gt; layouts">
+<div class="sig">EditorPanels.LoadLayout(name)</div>
+<div class="meta">function</div>
+<p>Use a layout of Window &gt; Layouts</p>
+</div>
+<div class="entry" data-key="editorpanels.maximize(name [, { toolbar = , tabs = }]) fill the window with one panel">
+<div class="sig">EditorPanels.Maximize(name [, { toolbar = , tabs = }])</div>
+<div class="meta">function</div>
+<p>Fill the window with one panel</p>
+</div>
+<div class="entry" data-key="editorpanels.maximized() the maximized panel's name, or nil">
+<div class="sig">EditorPanels.Maximized()</div>
+<div class="meta">function</div>
+<p>The maximized panel's name, or nil</p>
+</div>
+<div class="entry" data-key="editorpanels.open(name) open a panel">
+<div class="sig">EditorPanels.Open(name)</div>
+<div class="meta">function</div>
+<p>Open a panel</p>
+</div>
+<div class="entry" data-key="editorpanels.restorelayout(text) bring a saved layout back exactly">
+<div class="sig">EditorPanels.RestoreLayout(text)</div>
+<div class="meta">function</div>
+<p>Bring a saved layout back exactly</p>
+</div>
+<div class="entry" data-key="editorpanels.savelayout() the layout as a text, for restorelayout">
+<div class="sig">EditorPanels.SaveLayout()</div>
+<div class="meta">function</div>
+<p>The layout as a text, for RestoreLayout</p>
+</div>
+<div class="entry" data-key="editorpanels.unmaximize() bring the other panels back">
+<div class="sig">EditorPanels.Unmaximize()</div>
+<div class="meta">function</div>
+<p>Bring the other panels back</p>
+</div>
+</section>
+<section id="editorpreferences">
+<h2>EditorPreferences</h2>
+<p>Editor scripts: read and write the editor's Preferences</p>
+<div class="entry" data-key="editorpreferences.get(name) read an editor preference">
+<div class="sig">EditorPreferences.Get(name)</div>
+<div class="meta">function</div>
+<p>Read an editor preference</p>
+</div>
+<div class="entry" data-key="editorpreferences.list() every preference's name">
+<div class="sig">EditorPreferences.List()</div>
+<div class="meta">function</div>
+<p>Every preference's name</p>
+</div>
+<div class="entry" data-key="editorpreferences.set(name, value) write an editor preference">
+<div class="sig">EditorPreferences.Set(name, value)</div>
+<div class="meta">function</div>
+<p>Write an editor preference</p>
+</div>
+</section>
+<section id="editorquality">
+<h2>EditorQuality</h2>
+<p>Editor scripts: read and write the Quality levels</p>
+<div class="entry" data-key="editorquality.get(name [, level]) read a quality value">
+<div class="sig">EditorQuality.Get(name [, level])</div>
+<div class="meta">function</div>
+<p>Read a Quality value</p>
+</div>
+<div class="entry" data-key="editorquality.levels() the quality levels' names">
+<div class="sig">EditorQuality.Levels()</div>
+<div class="meta">function</div>
+<p>The Quality levels' names</p>
+</div>
+<div class="entry" data-key="editorquality.set(name, value [, level]) write a quality value">
+<div class="sig">EditorQuality.Set(name, value [, level])</div>
+<div class="meta">function</div>
+<p>Write a Quality value</p>
+</div>
+<div class="entry" data-key="editorquality.level the quality level shown now">
+<div class="sig">EditorQuality.level</div>
+<div class="meta">property</div>
+<p>The Quality level shown now</p>
+</div>
+</section>
+<section id="editorwindow">
+<h2>EditorWindow</h2>
+<p>Editor scripts: the editor's window and its bars</p>
+<div class="entry" data-key="editorwindow.focus() bring the editor to the front">
+<div class="sig">EditorWindow.Focus()</div>
+<div class="meta">function</div>
+<p>Bring the editor to the front</p>
+</div>
+<div class="entry" data-key="editorwindow.setposition(x, y) move the window (pixels)">
+<div class="sig">EditorWindow.SetPosition(x, y)</div>
+<div class="meta">function</div>
+<p>Move the window (pixels)</p>
+</div>
+<div class="entry" data-key="editorwindow.setsize(width, height) resize the window (pixels)">
+<div class="sig">EditorWindow.SetSize(width, height)</div>
+<div class="meta">function</div>
+<p>Resize the window (pixels)</p>
+</div>
+<div class="entry" data-key="editorwindow.focused true while the editor is the program in front (read only)">
+<div class="sig">EditorWindow.focused</div>
+<div class="meta">property</div>
+<p>True while the editor is the program in front (read only)</p>
+</div>
+<div class="entry" data-key="editorwindow.fullscreen borderless, the whole monitor">
+<div class="sig">EditorWindow.fullScreen</div>
+<div class="meta">property</div>
+<p>Borderless, the whole monitor</p>
+</div>
+<div class="entry" data-key="editorwindow.height height in pixels">
+<div class="sig">EditorWindow.height</div>
+<div class="meta">property</div>
+<p>Height in pixels</p>
+</div>
+<div class="entry" data-key="editorwindow.maximized is the window maximized">
+<div class="sig">EditorWindow.maximized</div>
+<div class="meta">property</div>
+<p>Is the window maximized</p>
+</div>
+<div class="entry" data-key="editorwindow.menubar show the menu bar">
+<div class="sig">EditorWindow.menuBar</div>
+<div class="meta">property</div>
+<p>Show the menu bar</p>
+</div>
+<div class="entry" data-key="editorwindow.minimized is the window minimized">
+<div class="sig">EditorWindow.minimized</div>
+<div class="meta">property</div>
+<p>Is the window minimized</p>
+</div>
+<div class="entry" data-key="editorwindow.monitorheight the monitor's height in pixels (read only)">
+<div class="sig">EditorWindow.monitorHeight</div>
+<div class="meta">property</div>
+<p>The monitor's height in pixels (read only)</p>
+</div>
+<div class="entry" data-key="editorwindow.monitorwidth the monitor's width in pixels (read only)">
+<div class="sig">EditorWindow.monitorWidth</div>
+<div class="meta">property</div>
+<p>The monitor's width in pixels (read only)</p>
+</div>
+<div class="entry" data-key="editorwindow.scale pixels per interface point (read only)">
+<div class="sig">EditorWindow.scale</div>
+<div class="meta">property</div>
+<p>Pixels per interface point (read only)</p>
+</div>
+<div class="entry" data-key="editorwindow.statusbar show the status bar">
+<div class="sig">EditorWindow.statusBar</div>
+<div class="meta">property</div>
+<p>Show the status bar</p>
+</div>
+<div class="entry" data-key="editorwindow.titlebar show the title bar">
+<div class="sig">EditorWindow.titleBar</div>
+<div class="meta">property</div>
+<p>Show the title bar</p>
+</div>
+<div class="entry" data-key="editorwindow.toolbar show the main toolbar">
+<div class="sig">EditorWindow.toolBar</div>
+<div class="meta">property</div>
+<p>Show the main toolbar</p>
+</div>
+<div class="entry" data-key="editorwindow.width width in pixels">
+<div class="sig">EditorWindow.width</div>
+<div class="meta">property</div>
+<p>Width in pixels</p>
+</div>
+<div class="entry" data-key="editorwindow.x left edge in pixels">
+<div class="sig">EditorWindow.x</div>
+<div class="meta">property</div>
+<p>Left edge in pixels</p>
+</div>
+<div class="entry" data-key="editorwindow.y top edge in pixels">
+<div class="sig">EditorWindow.y</div>
+<div class="meta">property</div>
+<p>Top edge in pixels</p>
+</div>
+</section>
 <section id="eventsystem">
 <h2>EventSystem</h2>
 <div class="entry" data-key="eventsystem.current ">
@@ -550,6 +876,70 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="entry" data-key="gameobject.findwithtag(tag) ">
 <div class="sig">GameObject.FindWithTag(tag)</div>
 <div class="meta">function · source: <code>input_api.rs</code></div>
+</div>
+</section>
+<section id="gameview">
+<h2>GameView</h2>
+<p>Editor scripts: the Scene Viewer's focus, resolution, render scale and play target</p>
+<div class="entry" data-key="gameview.setresolution(width, height) render the game at this size; no values: the panel's size">
+<div class="sig">GameView.SetResolution(width, height)</div>
+<div class="meta">function</div>
+<p>Render the game at this size; no values: the panel's size</p>
+</div>
+<div class="entry" data-key="gameview.aspect &quot;free aspect&quot;, &quot;16:9&quot;, …">
+<div class="sig">GameView.aspect</div>
+<div class="meta">property</div>
+<p>&quot;Free Aspect&quot;, &quot;16:9&quot;, …</p>
+</div>
+<div class="entry" data-key="gameview.focused true while the game gets the keyboard and mouse">
+<div class="sig">GameView.focused</div>
+<div class="meta">property</div>
+<p>True while the game gets the keyboard and mouse</p>
+</div>
+<div class="entry" data-key="gameview.gizmos show gizmos in the game">
+<div class="sig">GameView.gizmos</div>
+<div class="meta">property</div>
+<p>Show gizmos in the game</p>
+</div>
+<div class="entry" data-key="gameview.height height of the game image in pixels (read only)">
+<div class="sig">GameView.height</div>
+<div class="meta">property</div>
+<p>Height of the game image in pixels (read only)</p>
+</div>
+<div class="entry" data-key="gameview.mute mute the game's sound">
+<div class="sig">GameView.mute</div>
+<div class="meta">property</div>
+<p>Mute the game's sound</p>
+</div>
+<div class="entry" data-key="gameview.playtarget &quot;focused&quot;, &quot;maximized&quot;, &quot;unfocused&quot; or &quot;fullscreen&quot;">
+<div class="sig">GameView.playTarget</div>
+<div class="meta">property</div>
+<p>&quot;Focused&quot;, &quot;Maximized&quot;, &quot;Unfocused&quot; or &quot;FullScreen&quot;</p>
+</div>
+<div class="entry" data-key="gameview.renderscale render scale in place of the quality level's; nil gives it back">
+<div class="sig">GameView.renderScale</div>
+<div class="meta">property</div>
+<p>Render scale in place of the Quality level's; nil gives it back</p>
+</div>
+<div class="entry" data-key="gameview.stats show the statistics">
+<div class="sig">GameView.stats</div>
+<div class="meta">property</div>
+<p>Show the statistics</p>
+</div>
+<div class="entry" data-key="gameview.toolbar show the scene viewer's own toolbar">
+<div class="sig">GameView.toolbar</div>
+<div class="meta">property</div>
+<p>Show the Scene Viewer's own toolbar</p>
+</div>
+<div class="entry" data-key="gameview.vsync wait for the monitor">
+<div class="sig">GameView.vsync</div>
+<div class="meta">property</div>
+<p>Wait for the monitor</p>
+</div>
+<div class="entry" data-key="gameview.width width of the game image in pixels (read only)">
+<div class="sig">GameView.width</div>
+<div class="meta">property</div>
+<p>Width of the game image in pixels (read only)</p>
 </div>
 </section>
 <section id="impulse">
@@ -941,6 +1331,30 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="meta">property (read / write) · source: <code>network_api.rs</code></div>
 </div>
 </section>
+<section id="overlay">
+<h2>Overlay</h2>
+<p>Editor scripts: draw over the game, the Editor Scene and the toolbar</p>
+<div class="entry" data-key="overlay.gameview(function(width, height)) draw over the game">
+<div class="sig">Overlay.GameView(function(width, height))</div>
+<div class="meta">function</div>
+<p>Draw over the game</p>
+</div>
+<div class="entry" data-key="overlay.remove(function) stop drawing an overlay">
+<div class="sig">Overlay.Remove(function)</div>
+<div class="meta">function</div>
+<p>Stop drawing an overlay</p>
+</div>
+<div class="entry" data-key="overlay.sceneview(function(width, height)) draw over the editor scene">
+<div class="sig">Overlay.SceneView(function(width, height))</div>
+<div class="meta">function</div>
+<p>Draw over the Editor Scene</p>
+</div>
+<div class="entry" data-key="overlay.toolbar(function(width, height)) draw in the main toolbar">
+<div class="sig">Overlay.Toolbar(function(width, height))</div>
+<div class="meta">function</div>
+<p>Draw in the main toolbar</p>
+</div>
+</section>
 <section id="physics">
 <h2>Physics</h2>
 <p>Raycasts and overlap queries</p>
@@ -1144,6 +1558,69 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="entry" data-key="playerprefs.setstring(k, v) ">
 <div class="sig">PlayerPrefs.SetString(k, v)</div>
 <div class="meta">function · source: <code>app_api.rs</code></div>
+</div>
+</section>
+<section id="playmode">
+<h2>PlayMode</h2>
+<p>Editor scripts: start, stop, pause and step</p>
+<div class="entry" data-key="playmode.pause() pause the game">
+<div class="sig">PlayMode.Pause()</div>
+<div class="meta">function</div>
+<p>Pause the game</p>
+</div>
+<div class="entry" data-key="playmode.resume() go on after a pause">
+<div class="sig">PlayMode.Resume()</div>
+<div class="meta">function</div>
+<p>Go on after a pause</p>
+</div>
+<div class="entry" data-key="playmode.start() enter play mode">
+<div class="sig">PlayMode.Start()</div>
+<div class="meta">function</div>
+<p>Enter Play mode</p>
+</div>
+<div class="entry" data-key="playmode.step() run one frame, then pause">
+<div class="sig">PlayMode.Step()</div>
+<div class="meta">function</div>
+<p>Run one frame, then pause</p>
+</div>
+<div class="entry" data-key="playmode.stop() leave play mode">
+<div class="sig">PlayMode.Stop()</div>
+<div class="meta">function</div>
+<p>Leave Play mode</p>
+</div>
+<div class="entry" data-key="playmode.ispaused true while paused">
+<div class="sig">PlayMode.isPaused</div>
+<div class="meta">property</div>
+<p>True while paused</p>
+</div>
+<div class="entry" data-key="playmode.isplaying true in play mode, also while paused">
+<div class="sig">PlayMode.isPlaying</div>
+<div class="meta">property</div>
+<p>True in Play mode, also while paused</p>
+</div>
+<div class="entry" data-key="playmode.state &quot;edit&quot;, &quot;playing&quot; or &quot;paused&quot;">
+<div class="sig">PlayMode.state</div>
+<div class="meta">property</div>
+<p>&quot;Edit&quot;, &quot;Playing&quot; or &quot;Paused&quot;</p>
+</div>
+</section>
+<section id="projectsettings">
+<h2>ProjectSettings</h2>
+<p>Editor scripts: read and write the Project Settings</p>
+<div class="entry" data-key="projectsettings.get(name) read a setting (&quot;physics.gravity&quot;)">
+<div class="sig">ProjectSettings.Get(name)</div>
+<div class="meta">function</div>
+<p>Read a setting (&quot;physics.gravity&quot;)</p>
+</div>
+<div class="entry" data-key="projectsettings.list() every setting's name">
+<div class="sig">ProjectSettings.List()</div>
+<div class="meta">function</div>
+<p>Every setting's name</p>
+</div>
+<div class="entry" data-key="projectsettings.set(name, value) write a setting">
+<div class="sig">ProjectSettings.Set(name, value)</div>
+<div class="meta">function</div>
+<p>Write a setting</p>
 </div>
 </section>
 <section id="qualitysettings">
@@ -1712,6 +2189,30 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="entry" data-key="sendmessageoptions.requirereceiver ">
 <div class="sig">SendMessageOptions.RequireReceiver</div>
 <div class="meta">property · source: <code>api.rs</code></div>
+</div>
+</section>
+<section id="shortcut">
+<h2>Shortcut</h2>
+<p>Editor scripts: register keys, switch built-in shortcuts off</p>
+<div class="entry" data-key="shortcut.disable(keys) switch a built-in shortcut off">
+<div class="sig">Shortcut.Disable(keys)</div>
+<div class="meta">function</div>
+<p>Switch a built-in shortcut off</p>
+</div>
+<div class="entry" data-key="shortcut.enable(keys) switch a built-in shortcut on again">
+<div class="sig">Shortcut.Enable(keys)</div>
+<div class="meta">function</div>
+<p>Switch a built-in shortcut on again</p>
+</div>
+<div class="entry" data-key="shortcut.register(keys, function [, when]) run a function on a key; when: &quot;editing&quot;, &quot;playing&quot; or &quot;always&quot;">
+<div class="sig">Shortcut.Register(keys, function [, when])</div>
+<div class="meta">function</div>
+<p>Run a function on a key; when: &quot;Editing&quot;, &quot;Playing&quot; or &quot;Always&quot;</p>
+</div>
+<div class="entry" data-key="shortcut.unregister(keys) forget a registered key">
+<div class="sig">Shortcut.Unregister(keys)</div>
+<div class="meta">function</div>
+<p>Forget a registered key</p>
 </div>
 </section>
 <section id="terrain">
@@ -4835,6 +5336,25 @@ code { background: var(--code); padding: 0 3px; border-radius: 3px;
 <div class="entry" data-key="uievent:removelistener(f) ">
 <div class="sig">uiEvent:RemoveListener(f)</div>
 <div class="meta">function · source: <code>ui_widgets_api.rs</code></div>
+</div>
+</section>
+<section id="type-uitooltip">
+<h2>UITooltip (object)</h2>
+<div class="entry" data-key="uitooltip.delay ">
+<div class="sig">uITooltip.delay</div>
+<div class="meta">property (read / write) · source: <code>ui_widgets_api.rs</code></div>
+</div>
+<div class="entry" data-key="uitooltip.enabled ">
+<div class="sig">uITooltip.enabled</div>
+<div class="meta">property (read / write) · source: <code>ui_widgets_api.rs</code></div>
+</div>
+<div class="entry" data-key="uitooltip.gameobject ">
+<div class="sig">uITooltip.gameObject</div>
+<div class="meta">property · source: <code>ui_widgets_api.rs</code></div>
+</div>
+<div class="entry" data-key="uitooltip.text ">
+<div class="sig">uITooltip.text</div>
+<div class="meta">property (read / write) · source: <code>ui_widgets_api.rs</code></div>
 </div>
 </section>
 <section id="type-vector3">

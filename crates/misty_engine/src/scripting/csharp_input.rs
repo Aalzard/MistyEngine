@@ -36,6 +36,12 @@ pub(crate) enum PendingArg {
     Context { set: usize, event: ActionEvent },
     /// A `BaseEventData` (`OnSelect`, `OnDeselect`, `OnCancel`).
     EventData(Option<Entity>),
+    /// A `PointerEventData` (`OnPointerEnter`, `OnPointerExit`): the topmost UI object under
+    /// the pointer, and the pointer (pixels from the bottom-left).
+    Pointer {
+        over: Option<Entity>,
+        position: Vec2,
+    },
     /// A rebinding operation that ended (`csharp_rebinding.rs`): the path it picked, or None
     /// when canceled.
     Rebind { id: u64, path: Option<String> },
@@ -897,7 +903,8 @@ fn device_control(w: &mut World, device: i64, v: &mut [f64; 16], name: &str) -> 
 // ---- the pending argument --------------------------------------------------------------------
 
 /// The argument of the running call into C#: its kind (0 none, 1 PlayerInput, 2 InputValue,
-/// 3 CallbackContext, 4 BaseEventData, 5 a finished rebinding operation) with its parts in
+/// 3 CallbackContext, 4 BaseEventData, 5 a finished rebinding operation,
+/// 6 PointerEventData) with its parts in
 /// `v` (objects as raw bits) and `buf`.
 fn pending(v: &mut [f64; 16], buf: *mut u16, len: i32) -> i64 {
     let arg = PENDING.with(|p| p.borrow().clone());
@@ -940,6 +947,12 @@ fn pending(v: &mut [f64; 16], buf: *mut u16, len: i32) -> i64 {
         Some(PendingArg::EventData(e)) => {
             v[0] = entity_slot(e);
             4
+        }
+        Some(PendingArg::Pointer { over, position }) => {
+            v[0] = entity_slot(over);
+            v[1] = f64::from(position.x);
+            v[2] = f64::from(position.y);
+            6
         }
         Some(PendingArg::Rebind { id, path }) => {
             v[0] = id as f64;

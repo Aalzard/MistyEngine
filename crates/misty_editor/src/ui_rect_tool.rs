@@ -4,6 +4,11 @@
 //! stays put) and the white triangles to move the anchors (the rect stays put; anchors that
 //! meet move together). A World Space root canvas resizes its own rect and moves by its
 //! Transform. Drag state lives in egui's memory.
+//!
+//! Several selected UI objects move together, keeping their places relative to each other: drag
+//! inside any of them, or one of the move arrows drawn in the middle of the selection. The Move
+//! tool shows the same arrows on UI objects (also on a single one), in place of the 3D handles:
+//! UI layout ignores a Transform's position.
 
 use egui::{Color32, Pos2, Rect, Stroke, Ui, vec2};
 use glam::{Affine2, Vec2, Vec3};
@@ -11,13 +16,19 @@ use misty_engine::hecs::Entity;
 use misty_engine::scene::{Canvas, CanvasRenderMode, RectTransform, Transform};
 use misty_engine::ui::{UiLayout, UiNode};
 
+use crate::handles;
 use crate::state::{EditorState, Tool};
+use crate::theme;
 use crate::ui_gizmos::{anchor_points, screen_corners, to_canvas, to_screen};
 
 const PICK_PX: f32 = 7.0;
 /// How far outside a corner the rotate zone reaches.
 const ROTATE_PX: f32 = 22.0;
+/// Length of the move arrows, and how far the pointer goes before a press inside one of several
+/// selected objects is a drag instead of a click.
+const ARROW_PX: f32 = 80.0;
 const RECT_COLOR: Color32 = Color32::from_rgb(90, 165, 255);
+const HOT: Color32 = Color32::from_rgb(255, 230, 0);
 
 /// What a handle changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,10 +36,32 @@ pub enum Part {
     /// Which sides move per axis (-1 = left / bottom, 1 = right / top, 0 = neither).
     Resize(i8, i8),
     Move,
+    /// The arrows of the whole selection: along x (0) or y (1) only, or free (the square).
+    MoveAxis(usize),
+    MoveFree,
     Rotate,
     Pivot,
     /// An anchor corner (-1 = min, 1 = max per axis, y up).
     Anchor(i8, i8),
+}
+
+impl Part {
+    fn moves(self) -> bool {
+        matches!(self, Self::Move | Self::MoveAxis(_) | Self::MoveFree)
+    }
+}
+
+/// An object a move drag takes along, as it was at the start.
+#[derive(Clone, Debug)]
+struct Mover {
+    entity: Entity,
+    start_rt: RectTransform,
+    start_t: Transform,
+    /// Canvas pixels → its parent's frame, and pixels per canvas unit.
+    parent_inv: Affine2,
+    scale: f32,
+    /// World Space root canvas: canvas pixels → world.
+    world_root: Option<glam::Mat4>,
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +91,7 @@ struct Drag {
     place: misty_engine::ui::CanvasPlacement,
     /// Image size the placement maps to (the view's, in points).
     target: Vec2,
+    movers: Vec<Mover>,
 }
 
 fn drag_id() -> egui::Id {
@@ -74,17 +108,87 @@ fn root_canvas(state: &EditorState, e: Entity) -> Option<CanvasRenderMode> {
     (!nested).then_some(c.render_mode)
 }
 
-/// The selected UI object the Rect tool works on.
-fn target<'a>(state: &EditorState, l: &'a UiLayout) -> Option<&'a UiNode> {
-    if state.tool != Tool::Rect {
-        return None;
-    }
-    let e = state.selection.active()?;
+/// `e`'s node when its Rect Transform places it (not a canvas that fills the screen).
+fn movable<'a>(state: &EditorState, l: &'a UiLayout, e: Entity) -> Option<&'a UiNode> {
     state.scene.world.get::<&RectTransform>(e).ok()?;
     match root_canvas(state, e) {
         Some(CanvasRenderMode::WorldSpace) | None => l.node(e),
         Some(_) => None,
     }
+}
+
+/// The selected UI object the Rect tool works on.
+fn target<'a>(state: &EditorState, l: &'a UiLayout) -> Option<&'a UiNode> {
+    let n = movable(state, l, state.selection.active()?)?;
+    match state.tool {
+        Tool::Rect => Some(n),
+        // Only when everything selected is UI inside a canvas: a World Space canvas itself and
+        // scene objects have the 3D handles.
+        Tool::Move => state
+            .selection
+            .top_level(&state.scene)
+            .into_iter()
+            .chain([n.entity])
+            .all(|e| root_canvas(state, e).is_none() && movable(state, l, e).is_some())
+            .then_some(n),
+        _ => None,
+    }
+}
+
+/// The objects a move takes along: the selected UI objects without those inside another one.
+fn moved_nodes(state: &EditorState, l: &UiLayout) -> Vec<UiNode> {
+    state
+        .selection
+        .top_level(&state.scene)
+        .into_iter()
+        .filter_map(|e| movable(state, l, e).copied())
+        .collect()
+}
+
+/// The move arrows: where they start, and the ends of the x and y arrows.
+struct Arrows {
+    center: Pos2,
+    tips: [Pos2; 2],
+}
+
+/// The arrows in the middle of `nodes` (their bounds in the pixels of `n`'s canvas).
+fn arrows(l: &UiLayout, rect: Rect, n: &UiNode, nodes: &[UiNode]) -> Option<Arrows> {
+    let corners = || {
+        nodes
+            .iter()
+            .filter(|m| m.canvas == n.canvas)
+            .flat_map(UiNode::corners)
+    };
+    let lo = corners().reduce(Vec2::min)?;
+    let hi = corners().reduce(Vec2::max)?;
+    let mid = (lo + hi) * 0.5;
+    let center = to_screen(l, rect, n.canvas, mid)?;
+    let tip = |step: Vec2| {
+        let dir = to_screen(l, rect, n.canvas, mid + step)? - center;
+        // Looking along the canvas an arrow has no length on screen: nothing to grab.
+        (dir.length() > 1e-4).then(|| center + dir.normalized() * ARROW_PX)
+    };
+    // A step long enough to give a direction at any zoom; canvas pixels run down.
+    let step = ((hi - lo).max_element() * 0.5).max(1.0);
+    Some(Arrows {
+        center,
+        tips: [
+            tip(Vec2::new(step, 0.0)).unwrap_or(center),
+            tip(Vec2::new(0.0, -step)).unwrap_or(center),
+        ],
+    })
+}
+
+/// The arrow (or the square between them) under the mouse.
+fn hot_arrow(a: &Arrows, at: Pos2) -> Option<Part> {
+    if Rect::from_center_size(a.center, vec2(14.0, 14.0)).contains(at) {
+        return Some(Part::MoveFree);
+    }
+    (0..2)
+        .map(|i| (i, handles::dist_to_segment(at, a.center, a.tips[i])))
+        .filter(|(_, d)| *d < PICK_PX)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| Part::MoveAxis(i))
 }
 
 /// Handle positions of `n` in canvas pixels.
@@ -134,7 +238,14 @@ fn pivot_point(n: &UiNode, pivot: Vec2) -> Vec2 {
 }
 
 /// The handle under the mouse (`at`, screen points).
-fn hot_part(state: &EditorState, l: &UiLayout, rect: Rect, n: &UiNode, at: Pos2) -> Option<Part> {
+fn hot_part(
+    state: &EditorState,
+    l: &UiLayout,
+    rect: Rect,
+    n: &UiNode,
+    several: bool,
+    at: Pos2,
+) -> Option<Part> {
     let list = handles(state, l, n);
     let near = |part: &dyn Fn(Part) -> bool| {
         list.iter()
@@ -145,7 +256,8 @@ fn hot_part(state: &EditorState, l: &UiLayout, rect: Rect, n: &UiNode, at: Pos2)
             .map(|(p, _)| p)
     };
     // The pivot sits over the move area and the anchors may sit on a corner: they go first.
-    if let Some(p) = near(&|p| p == Part::Pivot) {
+    // (With several objects selected the move arrows are in its place.)
+    if let Some(p) = near(&|p| p == Part::Pivot && !several) {
         return Some(p);
     }
     if let Some(p) = near(&|p| matches!(p, Part::Resize(..))) {
@@ -167,41 +279,82 @@ fn hot_part(state: &EditorState, l: &UiLayout, rect: Rect, n: &UiNode, at: Pos2)
         .then_some(Part::Rotate)
 }
 
-/// Draw and drive the Rect tool on a selected UI object. True when it owns the mouse this
-/// frame (a handle is hot or being dragged).
+/// Draw and drive the Rect tool on a selected UI object, and the move arrows (also for the Move
+/// tool). True when it owns the mouse this frame (a handle is hot or being dragged) or stands in
+/// for the 3D Move handles.
 pub fn show(ui: &Ui, state: &mut EditorState, rect: Rect, hovered: bool, l: &UiLayout) -> bool {
     let id = drag_id();
     let Some(n) = target(state, l).copied() else {
         ui.ctx().data_mut(|d| d.remove::<Drag>(id));
         return false;
     };
-    let (mouse, pressed, down, shift) = ui.input(|i| {
+    let nodes = moved_nodes(state, l);
+    let rect_tool = state.tool == Tool::Rect;
+    let several = nodes.len() > 1;
+    let arrows = (several || !rect_tool)
+        .then(|| arrows(l, rect, &n, &nodes))
+        .flatten();
+    let (mouse, pressed, down, shift, alt, dragging, clicked) = ui.input(|i| {
         (
             i.pointer.hover_pos(),
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
             i.modifiers.shift,
+            i.modifiers.alt,
+            i.pointer.is_decidedly_dragging(),
+            i.pointer.primary_clicked(),
         )
     });
+    if !rect_tool {
+        // The 3D handles don't run: forget theirs, and let this press decide about its click.
+        state.handles.hot = None;
+        state.handles.drag = None;
+        if pressed {
+            state.handles.suppress_click = false;
+        }
+    }
     let drag = ui.ctx().data(|d| d.get_temp::<Drag>(id));
     let hot = match &drag {
         Some(d) => Some(d.part),
         None => mouse
-            .filter(|m| hovered && rect.contains(*m))
-            .and_then(|m| hot_part(state, l, rect, &n, m)),
+            .filter(|m| hovered && rect.contains(*m) && !alt)
+            .and_then(|m| {
+                let arrow = arrows.as_ref().and_then(|a| hot_arrow(a, m));
+                if arrow.is_some() || !rect_tool {
+                    return arrow;
+                }
+                let part = hot_part(state, l, rect, &n, several, m);
+                let inside = |o: &UiNode| {
+                    to_canvas(l, rect, o.canvas, m).is_some_and(|q| o.screen.contains(o.local(q)))
+                };
+                // Over another selected object: move, not the active one's rotate zone.
+                match part {
+                    None | Some(Part::Rotate) if several && nodes.iter().any(inside) => {
+                        Some(Part::Move)
+                    }
+                    p => p,
+                }
+            }),
     };
-    let mut owned = hot.is_some();
+    let mut owned = hot.is_some() || !rect_tool;
     if pressed
         && drag.is_none()
         && let (Some(part), Some(m)) = (hot, mouse)
-        && let Some(d) = start(state, l, rect, &n, part, m)
+        && let Some(d) = start(state, l, rect, &n, &nodes, part, m)
     {
         ui.ctx().data_mut(|data| data.insert_temp(id, d));
         state.handles.suppress_click = true;
     }
     if let Some(d) = ui.ctx().data(|data| data.get_temp::<Drag>(id)) {
         owned = true;
-        if down && d.entity == n.entity {
+        // With several selected, a click inside one still selects just that one.
+        let click_selects = several && d.part == Part::Move;
+        if click_selects && clicked {
+            state.handles.suppress_click = false;
+        }
+        if down && d.entity == n.entity && click_selects && !dragging {
+            // Still a click: nothing moves.
+        } else if down && d.entity == n.entity {
             let read = |m: Pos2| {
                 d.place
                     .to_canvas(Vec2::new(m.x - rect.min.x, m.y - rect.min.y), d.target)
@@ -214,8 +367,21 @@ pub fn show(ui: &Ui, state: &mut EditorState, rect: Rect, hovered: bool, l: &UiL
             ui.ctx().data_mut(|data| data.remove::<Drag>(id));
         }
     }
-    paint(ui, rect, state, l, &n, hot);
+    if rect_tool {
+        paint(ui, rect, state, l, &n, several, hot);
+    }
+    if let Some(a) = &arrows {
+        paint_arrows(ui, rect, a, hot);
+    }
     owned
+}
+
+/// Canvas pixels → world of a World Space root canvas `e`.
+fn world_root_of(state: &EditorState, l: &UiLayout, e: Entity) -> Option<glam::Mat4> {
+    match root_canvas(state, e) {
+        Some(CanvasRenderMode::WorldSpace) => l.placement(e).and_then(|p| p.to_world),
+        _ => None,
+    }
 }
 
 fn start(
@@ -223,6 +389,7 @@ fn start(
     l: &UiLayout,
     rect: Rect,
     n: &UiNode,
+    nodes: &[UiNode],
     part: Part,
     at: Pos2,
 ) -> Option<Drag> {
@@ -230,10 +397,22 @@ fn start(
     let grab = to_canvas(l, rect, n.canvas, at)?;
     let rt = *state.scene.world.get::<&RectTransform>(e).ok()?;
     let parent = state.scene.parent(e).and_then(|p| l.node(p));
-    let world_root = match root_canvas(state, e) {
-        Some(CanvasRenderMode::WorldSpace) => l.placement(e).and_then(|p| p.to_world),
-        _ => None,
-    };
+    let world_root = world_root_of(state, l, e);
+    let movers = nodes
+        .iter()
+        .filter_map(|m| {
+            let e = m.entity;
+            let parent = state.scene.parent(e).and_then(|p| l.node(p));
+            Some(Mover {
+                entity: e,
+                start_rt: *state.scene.world.get::<&RectTransform>(e).ok()?,
+                start_t: state.scene.transform(e),
+                parent_inv: parent.map_or(Affine2::IDENTITY, |p| p.xf.inverse()),
+                scale: m.scale,
+                world_root: world_root_of(state, l, e),
+            })
+        })
+        .collect();
     Some(Drag {
         entity: e,
         part,
@@ -250,31 +429,51 @@ fn start(
         world_root,
         place: *l.placement(n.canvas)?,
         target: l.target,
+        movers,
     })
+}
+
+/// Move every object of the drag by the same distance on the canvas.
+fn apply_move(state: &mut EditorState, d: &Drag, q: Vec2) {
+    let mut v = q - d.grab;
+    if let Part::MoveAxis(axis) = d.part {
+        v[1 - axis] = 0.0;
+    }
+    for m in &d.movers {
+        if !state.scene.contains(m.entity) {
+            continue;
+        }
+        if let Some(to_world) = m.world_root {
+            let w = to_world.transform_vector3(v.extend(0.0));
+            state.scene.set_transform(m.entity, m.start_t);
+            let start = state.scene.world_position(m.entity);
+            state.scene.set_world_position(m.entity, start + w);
+        } else if let Ok(mut rt) = state.scene.world.get::<&mut RectTransform>(m.entity) {
+            // Canvas pixels run down, canvas units up.
+            let u = m.parent_inv.transform_vector2(v) / m.scale.max(1e-6);
+            rt.anchored_position = m.start_rt.anchored_position + Vec2::new(u.x, -u.y);
+        }
+    }
+    let who = match d.movers.as_slice() {
+        [one] => state.scene.name(one.entity),
+        many => format!("{} Objects", many.len()),
+    };
+    state.mark_edited(&format!("Move {who}"));
 }
 
 /// Apply a drag with the pointer at canvas pixel `q`.
 fn apply(state: &mut EditorState, d: &Drag, q: Vec2, shift: bool) {
+    if d.part.moves() {
+        apply_move(state, d, q);
+        return;
+    }
     let e = d.entity;
     let mut rt = d.start_rt;
     // Pixel deltas → canvas units (y up).
     let units = |v: Vec2| Vec2::new(v.x, -v.y) / d.scale.max(1e-6);
     let name = state.scene.name(e);
     match d.part {
-        Part::Move => {
-            let delta =
-                units(d.parent_inv.transform_point2(q) - d.parent_inv.transform_point2(d.grab));
-            if let Some(m) = d.world_root {
-                let v = q - d.grab;
-                let w = m.transform_vector3(Vec3::new(v.x, v.y, 0.0));
-                state.scene.set_transform(e, d.start_t);
-                let start = state.scene.world_position(e);
-                state.scene.set_world_position(e, start + w);
-            } else {
-                rt.anchored_position = d.start_rt.anchored_position + delta;
-            }
-            state.mark_edited(&format!("Move {name}"));
-        }
+        Part::Move | Part::MoveAxis(_) | Part::MoveFree => return,
         Part::Resize(sx, sy) => {
             let mut delta =
                 units(d.own_inv.transform_point2(q) - d.own_inv.transform_point2(d.grab));
@@ -379,7 +578,32 @@ fn apply(state: &mut EditorState, d: &Drag, q: Vec2, shift: bool) {
     }
 }
 
-fn paint(ui: &Ui, rect: Rect, state: &EditorState, l: &UiLayout, n: &UiNode, hot: Option<Part>) {
+fn paint_arrows(ui: &Ui, rect: Rect, a: &Arrows, hot: Option<Part>) {
+    let painter = ui.painter().with_clip_rect(rect);
+    let color = |p: Part, base: Color32| if hot == Some(p) { HOT } else { base };
+    for (i, base) in [theme::AXIS_X, theme::AXIS_Y].into_iter().enumerate() {
+        if a.tips[i] == a.center {
+            continue;
+        }
+        let c = color(Part::MoveAxis(i), base);
+        painter.line_segment([a.center, a.tips[i]], Stroke::new(2.5, c));
+        handles::arrow_head(&painter, a.center, a.tips[i], c);
+    }
+    let c = color(Part::MoveFree, Color32::from_gray(220));
+    let square = Rect::from_center_size(a.center, vec2(12.0, 12.0));
+    painter.rect_filled(square, 1.0, c.gamma_multiply(0.35));
+    painter.rect_stroke(square, 1.0, Stroke::new(1.5, c), egui::StrokeKind::Middle);
+}
+
+fn paint(
+    ui: &Ui,
+    rect: Rect,
+    state: &EditorState,
+    l: &UiLayout,
+    n: &UiNode,
+    several: bool,
+    hot: Option<Part>,
+) {
     let painter = ui.painter().with_clip_rect(rect);
     if let Some(c) = screen_corners(l, rect, n) {
         for i in 0..4 {
@@ -387,11 +611,7 @@ fn paint(ui: &Ui, rect: Rect, state: &EditorState, l: &UiLayout, n: &UiNode, hot
         }
     }
     let fill = |p: Part| {
-        if Some(p) == hot {
-            Color32::from_rgb(255, 230, 0)
-        } else {
-            Color32::WHITE
-        }
+        if Some(p) == hot { HOT } else { Color32::WHITE }
     };
     for (part, q) in handles(state, l, n) {
         let Some(s) = to_screen(l, rect, n.canvas, q) else {
@@ -408,7 +628,7 @@ fn paint(ui: &Ui, rect: Rect, state: &EditorState, l: &UiLayout, n: &UiNode, hot
                     egui::StrokeKind::Outside,
                 );
             }
-            Part::Pivot => {
+            Part::Pivot if !several => {
                 painter.circle_stroke(s, 5.0, Stroke::new(2.0, RECT_COLOR));
                 if hot == Some(Part::Pivot) {
                     painter.circle_filled(s, 3.0, fill(part));
@@ -643,5 +863,110 @@ mod tests {
         let l = misty_engine::ui::layout(&h.state().scene, Vec2::new(200.0, 100.0));
         let c = l.node(image).unwrap().corners();
         assert!((c[0].y - c[1].y).abs() > 1.0, "{c:?}");
+    }
+
+    /// The harness' image and two more, stacked, all selected (the last one active).
+    fn three(tool: Tool) -> (Harness<'static, EditorState>, Vec<Entity>) {
+        let (mut h, image) = harness();
+        let s = h.state_mut();
+        let canvas = s.scene.parent(image).unwrap();
+        let mut list = vec![image];
+        for (i, y) in [(0, 34.0), (1, 0.0), (2, -34.0)] {
+            if i > 0 {
+                let e = s.scene.spawn("Image", Some(canvas));
+                s.scene.add(e, UiImage::default());
+                list.push(e);
+            }
+            let mut r = RectTransform::sized(60.0, 20.0);
+            r.anchored_position = Vec2::new(0.0, y);
+            s.scene.add(list[i], r);
+        }
+        s.selection.clear();
+        for e in &list {
+            s.selection.toggle(*e);
+        }
+        s.tool = tool;
+        h.run_steps(2);
+        (h, list)
+    }
+
+    fn arrow_points(h: &Harness<'_, EditorState>) -> super::Arrows {
+        let s = h.state();
+        let rect = s.scene_view.view_rect;
+        let l = crate::ui_gizmos::scene_layout(s, &s.scene_view.camera.camera(), rect);
+        let nodes = super::moved_nodes(s, &l);
+        super::arrows(&l, rect, &nodes[0], &nodes).unwrap()
+    }
+
+    fn places(h: &Harness<'_, EditorState>, list: &[Entity]) -> Vec<Vec2> {
+        list.iter().map(|e| rt(h, *e).anchored_position).collect()
+    }
+
+    #[test]
+    fn arrows_move_the_whole_selection_and_keep_its_spacing() {
+        for tool in [Tool::Move, Tool::Rect] {
+            let (mut h, list) = three(tool);
+            let before = places(&h, &list);
+            let a = arrow_points(&h);
+            assert!(a.tips[0].x > a.center.x + 50.0 && a.tips[1].y < a.center.y - 50.0);
+            // The x arrow ignores the pointer's up and down.
+            let from = a.center + egui::vec2(60.0, 0.0);
+            drag(&mut h, from, from + egui::vec2(40.0, 25.0), Modifiers::NONE);
+            let after = places(&h, &list);
+            let moved = after[0] - before[0];
+            assert!(moved.x > 1.0 && moved.y.abs() < 1e-3, "{tool:?} {moved}");
+            for (a, b) in after.iter().zip(&before) {
+                assert!((*a - *b).distance(moved) < 1e-3, "{after:?}");
+            }
+            // The square in the middle moves both ways.
+            let c = arrow_points(&h).center;
+            drag(&mut h, c, c + egui::vec2(-30.0, -30.0), Modifiers::NONE);
+            let free = places(&h, &list);
+            assert!(free[2].x < after[2].x - 1.0 && free[2].y > after[2].y + 1.0);
+            assert_eq!(h.state().selection.list().len(), 3, "still selected");
+        }
+    }
+
+    #[test]
+    fn dragging_inside_one_of_several_moves_all_and_a_click_selects_it() {
+        let (mut h, list) = three(Tool::Rect);
+        let before = places(&h, &list);
+        // Inside the first (not active) image, off its handles.
+        let at = handle(&h, list[0], Part::Resize(-1, 0)) + egui::vec2(30.0, 5.0);
+        drag(&mut h, at, at + egui::vec2(0.0, 40.0), Modifiers::NONE);
+        let after = places(&h, &list);
+        let moved = after[0] - before[0];
+        assert!(moved.y < -1.0 && moved.x.abs() < 1e-3, "{moved}");
+        assert!((after[2] - before[2]).distance(moved) < 1e-3);
+        let at = handle(&h, list[0], Part::Resize(-1, 0)) + egui::vec2(30.0, 5.0);
+        // Press and release at once (a long press is no click).
+        h.event(Event::PointerMoved(at));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            h.step();
+        }
+        h.run_steps(2);
+        assert_eq!(places(&h, &list), after, "a click moves nothing");
+        assert_eq!(h.state().selection.active(), Some(list[0]));
+        assert_eq!(h.state().selection.list().len(), 1);
+    }
+
+    #[test]
+    fn a_child_of_a_selected_object_moves_once() {
+        let (mut h, list) = three(Tool::Move);
+        let s = h.state_mut();
+        let label = s.scene.spawn("Label", Some(list[0]));
+        s.scene.add(label, RectTransform::stretched());
+        s.selection.toggle(label);
+        h.run_steps(2);
+        let c = arrow_points(&h).center;
+        drag(&mut h, c, c + egui::vec2(30.0, 0.0), Modifiers::NONE);
+        assert_eq!(rt(&h, label).anchored_position, Vec2::ZERO);
+        assert!(rt(&h, list[0]).anchored_position.x > 1.0);
     }
 }

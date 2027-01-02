@@ -377,6 +377,7 @@ const OBJECT_TYPES: &[&str] = &[
     "Toggle",
     "Slider",
     "InputField",
+    "UITooltip",
     "Rigidbody2D",
     "Collider2D",
     "NavMeshAgent",

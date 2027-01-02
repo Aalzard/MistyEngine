@@ -33,6 +33,7 @@ mod commands;
 mod component_ops;
 mod console;
 mod console_file;
+mod cursor;
 #[cfg(test)]
 mod edit_stall_tests;
 mod editor_scripts;
@@ -40,6 +41,7 @@ mod explorer;
 #[cfg(test)]
 mod first_open_tests;
 mod fps_player;
+mod full_screen;
 mod game_input;
 mod gizmos;
 mod graph_prompt;
@@ -325,6 +327,7 @@ fn build_args(rest: &[String]) -> Result<(Option<PathBuf>, Option<String>), Stri
 /// `misty [<project>]`, `misty --new <Template> <folder>` (creates the project, then opens it)
 /// or `misty --build <project> <output folder>` (builds the game without a window, then exits)
 /// or `misty --run-tests <project> [--filter X] [--results out.xml]` (runs the project's tests)
+/// or `misty --no-editor-scripts <project>` (opens it without running its editor scripts)
 /// or `misty --api-docs <folder>` (writes the Lua API reference).
 fn parse_args() -> Result<Start, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -358,6 +361,10 @@ fn parse_args() -> Result<Start, String> {
                 Err(e) => Err(format!("build failed: {e}")),
             }
         }
+        [flag, project] if flag == "--no-editor-scripts" => {
+            editor_scripts::skip_next();
+            Ok(Start::Editor(PathBuf::from(project)))
+        }
         // A restart into a new build (`live_reload::dev_build`): the session to put back.
         [flag, file] if flag == "--restore" => {
             let project = live_reload::restore::set_pending(Path::new(file))?;
@@ -377,7 +384,7 @@ fn parse_args() -> Result<Start, String> {
             std::process::exit(code)
         }
         [flag, ..] if flag.starts_with("--") => Err(format!(
-            "usage: misty [<project folder>] | misty --new <Template> <folder> [--with-samples] | misty --build <project folder> [<output folder>] [--profile <name>] | misty --api-docs <output folder> | {} | {} | {} ({flag}?)",
+            "usage: misty [<project folder>] | misty --no-editor-scripts <project folder> | misty --new <Template> <folder> [--with-samples] | misty --build <project folder> [<output folder>] [--profile <name>] | misty --api-docs <output folder> | {} | {} | {} ({flag}?)",
             misty_engine::testing::cli::USAGE,
             mcp::headless::USAGE,
             mcp::bridge::CONNECT_USAGE

@@ -566,6 +566,7 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
         }
     }
     let mut packed = std::collections::BTreeSet::new();
+    let mut index = compress::Index::new();
     let mut saved = 0u64;
     for (i, rel) in textures.iter().enumerate() {
         if i % 8 == 0 {
@@ -581,7 +582,7 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
         if let Some(o) = &texture_override {
             imp = o.apply(&imp, platform);
         }
-        let entries = match compress::bake_with(
+        let baked = match compress::bake_with(
             &req.project,
             rel,
             platform,
@@ -589,13 +590,14 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
             used,
             &imp,
         ) {
-            Ok(b) => b.entries,
+            Ok(b) => b,
             Err(e) => {
                 send(Msg::Warning(format!("texture compression of {rel}: {e}")));
                 continue;
             }
         };
-        for key in entries {
+        index.extend(baked.index);
+        for key in baked.entries {
             if !packed.insert(key.clone()) {
                 continue;
             }
@@ -613,6 +615,12 @@ pub fn pack_compressed_textures<W: std::io::Write + std::io::Seek>(
             let stored = pak.add_counted(&key, &bytes)?;
             report.add(&key, bytes.len() as u64, stored);
         }
+    }
+    // Which blocks belong to which texture, so the player doesn't hash every image to know.
+    if !index.is_empty() {
+        let text = serde_json::to_vec(&index)?;
+        let stored = pak.add_counted(compress::INDEX_FILE, &text)?;
+        report.add(compress::INDEX_FILE, text.len() as u64, stored);
     }
     // The textures the renderer makes from several images (tree maps and impostors, terrain
     // layer arrays, grass and flower atlases), keyed by their packed pixels.
@@ -941,6 +949,115 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Custom shaders and Shader Graphs (with their Sub Graph and Custom Function file) load
+    /// from the packed build alone. They were packed but read from the disk, so every custom
+    /// material was magenta in built games.
+    #[test]
+    fn custom_shaders_and_shader_graphs_load_from_the_packed_build() {
+        use misty_engine::shader_asset;
+        use misty_engine::shader_graph::{
+            FunctionSource, KeywordKind, MASTER, NodeKind, PropertyType, ShaderGraph, Slot,
+            TargetMaterial, ValueType, master,
+        };
+        let root = project("shaders");
+        let w = |rel: &str, text: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        let source = "// @shader unlit\n// @cull off\nfn fragment(input: SurfaceInput) -> vec4<f32> {\n    return vec4<f32>(0.2, 0.6, 0.0, 1.0);\n}\n";
+        w("Assets/Shaders/Green.shader", source);
+        w(
+            "Assets/Shaders/Tint.wgsl",
+            "struct TintOut { Out: vec3<f32>, };\nfn Tint(c: vec3<f32>) -> TintOut {\n    return TintOut(c * 0.25);\n}\n",
+        );
+        let mut sub = ShaderGraph::new_sub_graph();
+        sub.outputs = vec![Slot::new("Out", ValueType::Float)];
+        sub.add_property("Scale", PropertyType::Float);
+        sub.save(&root.join("Assets/Shaders/Value.shadersubgraph"))
+            .unwrap();
+        let mut graph = ShaderGraph::new(TargetMaterial::Lit);
+        let sub_node = graph.add_node(
+            NodeKind::SubGraph {
+                path: "Assets/Shaders/Value.shadersubgraph".into(),
+                inputs: Vec::new(),
+                outputs: vec![Slot::new("Out", ValueType::Float)],
+            },
+            [0.0; 2],
+        );
+        graph
+            .connect(sub_node, "Out", MASTER, master::SMOOTHNESS)
+            .unwrap();
+        let tint = graph.add_node(
+            NodeKind::CustomFunction {
+                function: "Tint".into(),
+                source: FunctionSource::File,
+                body: String::new(),
+                file: "Assets/Shaders/Tint.wgsl".into(),
+                inputs: vec![Slot::new("Color", ValueType::Vec3)],
+                outputs: vec![Slot::new("Out", ValueType::Vec3)],
+            },
+            [0.0; 2],
+        );
+        let keyword = graph.add_keyword("Tinted", KeywordKind::Boolean);
+        let switch = graph.add_node(NodeKind::Keyword { name: keyword }, [0.0; 2]);
+        graph.connect(tint, "Out", switch, "On").unwrap();
+        graph
+            .connect(switch, "Out", MASTER, master::BASE_COLOR)
+            .unwrap();
+        graph
+            .save(&root.join("Assets/Shaders/Rock.shadergraph"))
+            .unwrap();
+        w(
+            "Assets/Green.mat",
+            r#"{ "shader": "Assets/Shaders/Green.shader" }"#,
+        );
+        w(
+            "Assets/Rock.mat",
+            r#"{ "shader": "Assets/Shaders/Rock.shadergraph" }"#,
+        );
+        w(
+            "Assets/Scenes/A.scene",
+            r#"{ "a": "Assets/Green.mat", "b": "Assets/Rock.mat" }"#,
+        );
+
+        let mut req = request(&root, BuildTarget::LinuxX64);
+        req.build.create_zip = false;
+        req.build.steam_app_id.clear();
+        let _ = std::fs::remove_dir_all(&req.out);
+        let player = root.join("player.bin");
+        std::fs::write(&player, "exe").unwrap();
+        package(&req, &player, &mut |_| {}).unwrap();
+        // Only the build is left: nothing to read loose.
+        std::fs::remove_dir_all(&root).unwrap();
+        let data = req.out.join("My_ Game_Data");
+        assert!(!data.join("Assets").exists(), "no loose assets");
+        let pak = Pak::open(&data.join(PAK_FILE)).unwrap();
+        // Mounted like a bundle: the main mount is process-wide and other tests run beside it.
+        let mount = misty_engine::vfs::mount_bundle(&data, pak);
+        let path = |rel: &str| data.join(rel).to_string_lossy().replace('\\', "/");
+
+        let green = path("Assets/Shaders/Green.shader");
+        let shader = shader_asset::load(&green).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(shader.source, source);
+        let rock = path("Assets/Shaders/Rock.shadergraph");
+        let shader = shader_asset::load(&rock).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!shader.source.contains("fn Tint("), "{}", shader.source);
+        let on =
+            shader_asset::load_variant(&rock, "_TINTED_ON=1").unwrap_or_else(|e| panic!("{e}"));
+        assert!(on.source.contains("fn Tint("), "{}", on.source);
+        // Packed files never change: nothing reloads while the game runs.
+        let changed = shader_asset::poll_changes();
+        assert!(!changed.contains(&green) && !changed.contains(&rock));
+        // A shader the build doesn't have says so.
+        let gone = path("Assets/Shaders/Gone.shader");
+        let e = shader_asset::load(&gone).unwrap_err();
+        assert!(e.message.contains("could not read the shader"), "{e}");
+
+        misty_engine::vfs::unmount_bundle(mount);
+        std::fs::remove_dir_all(&req.out).ok();
+    }
+
     #[test]
     fn lays_out_exe_data_pak_steam_and_zip() {
         let root = project("layout");
@@ -1083,6 +1200,17 @@ mod tests {
             pak.finish().unwrap().into_inner(),
         )))
         .unwrap();
+        // The index names exactly the packed blocks.
+        let index: misty_engine::sprites::compress::Index = serde_json::from_slice(
+            &pak.read(misty_engine::sprites::compress::INDEX_FILE)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(index.len(), 2, "{index:?}");
+        for (name, key) in &index {
+            assert!(name.starts_with("Assets/Wall"), "{name}");
+            assert!(pak.contains(&format!("Library/TextureCache/{key}.mtc")));
+        }
         let mut formats: Vec<BcFormat> = pak
             .paths()
             .filter(|p| p.starts_with("Library/TextureCache/"))
@@ -1213,6 +1341,47 @@ mod tests {
         assert_eq!(&saved, r);
         std::fs::remove_dir_all(&out).ok();
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A baked reflection probe is packed with its scene and loads from the packed build
+    /// alone. It was packed but read from the disk, so built games had no baked probes.
+    #[test]
+    fn baked_reflection_probes_load_from_the_packed_build() {
+        use misty_engine::render::probes::{ProbeData, cube::Cube, store};
+        let root = project("probes");
+        let rel = "Assets/Scenes/A/ReflectionProbe-0.probe";
+        let base = Cube::from_fn(16, |d| {
+            misty_engine::glam::Vec3::new(d.x.max(0.0), 0.25, 0.5)
+        });
+        ProbeData::from_capture(&base, 4)
+            .save(&root.join(rel))
+            .unwrap();
+        let saved = ProbeData::load(&root.join(rel)).unwrap();
+        std::fs::write(
+            root.join("Assets/Scenes/A.scene"),
+            format!(r#"{{ "baked": "{rel}" }}"#),
+        )
+        .unwrap();
+
+        let mut req = request(&root, BuildTarget::LinuxX64);
+        req.build.create_zip = false;
+        req.build.steam_app_id.clear();
+        let _ = std::fs::remove_dir_all(&req.out);
+        let player = root.join("player.bin");
+        std::fs::write(&player, "exe").unwrap();
+        package(&req, &player, &mut |_| {}).unwrap();
+        // Only the build is left: nothing to read loose.
+        std::fs::remove_dir_all(&root).unwrap();
+        let data = req.out.join("My_ Game_Data");
+        let pak = Pak::open(&data.join(PAK_FILE)).unwrap();
+        assert!(pak.contains(rel), "the probe is packed");
+        // Mounted like a bundle: the main mount is process-wide and other tests run beside it.
+        let mount = misty_engine::vfs::mount_bundle(&data, pak);
+        let loaded = store::load(&data.join(rel)).expect("the probe loads from the pak");
+        assert_eq!(*loaded, saved);
+
+        misty_engine::vfs::unmount_bundle(mount);
+        std::fs::remove_dir_all(&req.out).ok();
     }
 
     /// A Dedicated Server build is marked as one and leaves textures, audio and compressed

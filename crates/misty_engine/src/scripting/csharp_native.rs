@@ -176,6 +176,7 @@ pub(super) struct NativeApi {
     // ---- csharp_assets.rs ----
     physic_material: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
     audio_ext: extern "C" fn(u64, i32, *const u16, i32, *mut f32, *mut u16, i32) -> i32,
+    instantiate_prefab: extern "C" fn(*const u16, i32, i32, *const V3, *const Q, u64) -> u64,
 }
 
 pub(super) static NATIVE_API: NativeApi = NativeApi {
@@ -247,6 +248,7 @@ pub(super) static NATIVE_API: NativeApi = NativeApi {
     animation: anim::animation,
     physic_material: assets::physic_material,
     audio_ext: assets::audio_ext,
+    instantiate_prefab,
 };
 
 fn force_mode(m: i64) -> &'static str {
@@ -354,7 +356,7 @@ extern "C" fn physics_extra(op: i32, a: u64, b: u64, v: *mut V3, x: f32, y: f32,
 
 /// `Application` and `ScreenCapture`. op 0: `CaptureScreenshot(text, superSize = arg)`;
 /// 1: `persistentDataPath` (written to `out`, returns its length); 2: `HasDefine(text)` (1/0);
-/// 3: `isEditor` (1/0). -1 outside a call from the engine (ops 0 and 1) or for an unknown op.
+/// 3: `isEditor` (1/0); 4: `SendToEditor` (`text` = a JSON array: the name, then the values). -1 outside a call from the engine (ops 0 and 1) or for an unknown op.
 extern "C" fn app(op: i32, arg: i32, input: *const u16, len: i32, out: *mut u16, cap: i32) -> i32 {
     match op {
         0 => {
@@ -366,6 +368,17 @@ extern "C" fn app(op: i32, arg: i32, input: *const u16, len: i32, out: *mut u16,
             .map_or(-1, |p| write_text(&p.to_string_lossy(), out, cap)),
         2 => i32::from(crate::build_profile::has_define(&text(input, len))),
         3 => i32::from(crate::build_profile::has_define("MISTY_EDITOR")),
+        4 => {
+            let Ok(mut all) = serde_json::from_str::<Vec<serde_json::Value>>(&text(input, len))
+            else {
+                return -1;
+            };
+            if all.is_empty() {
+                return -1;
+            }
+            let name = all.remove(0).as_str().unwrap_or_default().to_owned();
+            with_world(|w| super::editor_link::send(w, name, all)).map_or(-1, |_| 1)
+        }
         _ => -1,
     }
 }
@@ -774,11 +787,35 @@ extern "C" fn instantiate(src: u64, flags: i32, pos: *const V3, rot: *const Q, p
     let Some(src) = Entity::from_bits(src) else {
         return 0;
     };
+    instantiate_source(super::api::Source::Object(src), flags, pos, rot, parent)
+}
+
+/// `Object.Instantiate(path, …)`: a copy of the prefab file at a project path; flags, `pos`,
+/// `rot` and `parent` as in [`instantiate`]. 0 when it failed (the reason is in the Console).
+extern "C" fn instantiate_prefab(
+    path: *const u16,
+    len: i32,
+    flags: i32,
+    pos: *const V3,
+    rot: *const Q,
+    parent: u64,
+) -> u64 {
+    let source = super::api::Source::Prefab(text(path, len));
+    instantiate_source(source, flags, pos, rot, parent)
+}
+
+fn instantiate_source(
+    source: super::api::Source,
+    flags: i32,
+    pos: *const V3,
+    rot: *const Q,
+    parent: u64,
+) -> u64 {
     // SAFETY: both point at structs on the C# stack (read only when their flag is set).
     let pos = (flags & 1 != 0 && !pos.is_null()).then(|| Vec3::from_array(unsafe { *pos }));
     let rot = (flags & 2 != 0 && !rot.is_null()).then(|| Quat::from_array(unsafe { *rot }));
     with_world(|w| {
-        let copy = match super::api::instantiate(w, super::api::Source::Object(src), pos) {
+        let copy = match super::api::instantiate(w, source, pos) {
             Ok(e) => e,
             Err(err) => {
                 w.logs.push((LogKind::Error, format!("Instantiate: {err}")));
@@ -975,6 +1012,7 @@ extern "C" fn has_component(id: u64, kind: i32) -> i32 {
             13 => world.get::<&crate::scene::UiToggle>(e).is_ok(),
             14 => world.get::<&crate::scene::UiSlider>(e).is_ok(),
             15 => world.get::<&crate::scene::UiInputField>(e).is_ok(),
+            16 => world.get::<&crate::scene::UiTooltip>(e).is_ok(),
             20 => world.get::<&crate::scene::Rigidbody2D>(e).is_ok(),
             21 => {
                 use crate::scene::{
@@ -1652,7 +1690,7 @@ extern "C" fn component_value(id: u64, kind: i32, which: i32, set: i32, v: *mut 
             4 => camera_value(w, e, which, set != 0, v),
             5 => light_value(w, e, which, set != 0, v),
             6 => renderer_value(w, e, which, set != 0, v),
-            10..=15 => ui_value(w, e, kind, which, set != 0, v),
+            10..=16 => ui_value(w, e, kind, which, set != 0, v),
             _ => None,
         };
         i32::from(done.is_some())
@@ -1963,10 +2001,10 @@ extern "C" fn global(which: i32, set: i32, v: *mut V4) -> u64 {
 /// UI values. kind 10 Text (0 enabled, 1 fontSize, 2 color), 11 Image (0 enabled, 1 color,
 /// 2 fillAmount, 3 raycastTarget), 12 Button (0 interactable), 13 Toggle (0 interactable,
 /// 1 isOn), 14 Slider (0 interactable, 1 value, 2 minValue, 3 maxValue, 4 wholeNumbers,
-/// 5 normalizedValue), 15 Input Field (0 interactable, 1 readOnly). Setting a value from a
-/// script doesn't send On Value Changed (as in Lua).
+/// 5 normalizedValue), 15 Input Field (0 interactable, 1 readOnly), 16 Tooltip (0 enabled,
+/// 1 delay). Setting a value from a script doesn't send On Value Changed (as in Lua).
 fn ui_value(w: &mut World, e: Entity, kind: i32, which: i32, set: bool, v: &mut V4) -> Option<()> {
-    use crate::scene::{UiButton, UiImage, UiInputField, UiSlider, UiText, UiToggle};
+    use crate::scene::{UiButton, UiImage, UiInputField, UiSlider, UiText, UiToggle, UiTooltip};
     use crate::ui::driven::{clamp_slider, slider_normalized, slider_value_at};
     let world = &mut w.scene.world;
     let x = v[0];
@@ -2059,6 +2097,14 @@ fn ui_value(w: &mut World, e: Entity, kind: i32, which: i32, set: bool, v: &mut 
                 _ => return None,
             }
         }
+        (16, _) => {
+            let mut t = world.get::<&mut UiTooltip>(e).ok()?;
+            match which {
+                0 => boolean(&mut t.enabled, set, on, v),
+                1 => num(&mut t.delay, set, x.max(0.0), v),
+                _ => return None,
+            }
+        }
         _ => return None,
     }
     Some(())
@@ -2075,11 +2121,11 @@ fn write_text(s: &str, buf: *mut u16, cap: i32) -> i32 {
     units.len() as i32
 }
 
-/// The text of a Text (`kind` 10) or Input Field (15). Getting writes it to `buf` and returns
+/// The text of a Text (`kind` 10), Input Field (15) or Tooltip (16). Getting writes it to `buf` and returns
 /// its length; setting reads `len` chars from `buf` and returns 0. -1 when the object has no
 /// such component.
 extern "C" fn component_text(id: u64, kind: i32, set: i32, buf: *mut u16, len: i32) -> i32 {
-    use crate::scene::{UiInputField, UiText};
+    use crate::scene::{UiInputField, UiText, UiTooltip};
     let new = (set != 0).then(|| text(buf, len));
     with_object(id, |w, e| match kind {
         10 => {
@@ -2104,6 +2150,18 @@ extern "C" fn component_text(id: u64, kind: i32, set: i32, buf: *mut u16, len: i
                     0
                 }
                 None => write_text(&f.text, buf, len),
+            }
+        }
+        16 => {
+            let Ok(mut t) = w.scene.world.get::<&mut UiTooltip>(e) else {
+                return -1;
+            };
+            match new {
+                Some(s) => {
+                    t.text = s;
+                    0
+                }
+                None => write_text(&t.text, buf, len),
             }
         }
         _ => -1,

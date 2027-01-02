@@ -1495,6 +1495,7 @@ pub fn object_fits(scene: &misty_engine::scene::Scene, e: Entity, kind: &str) ->
     match kind {
         "" | "GameObject" | "Transform" | "Component" | "Object" => true,
         "InputField" => scene.component_names(e).iter().any(|n| n == "Input Field"),
+        "UITooltip" => scene.component_names(e).iter().any(|n| n == "UI Tooltip"),
         "Rigidbody2D" => scene.component_names(e).iter().any(|n| n == "Rigidbody 2D"),
         "Collider2D" => scene
             .component_names(e)
