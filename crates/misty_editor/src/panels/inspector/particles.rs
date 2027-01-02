@@ -413,27 +413,26 @@ fn emission(ui: &mut Ui, em: &mut misty_engine::particles::EmissionModule) -> bo
             }
             ui.end_row();
             for (i, b) in em.bursts.iter_mut().enumerate() {
-                ui.push_id(i, |ui| {
-                    ch |= drag(ui, &mut b.time, 0.01, 0.0);
-                    ch |= ui
-                        .add(DragValue::new(&mut b.count).range(0..=100_000))
-                        .changed();
-                    ch |= ui
-                        .add(DragValue::new(&mut b.cycles).range(0..=10_000))
-                        .on_hover_text("0 = Infinite")
-                        .changed();
-                    ch |= drag(ui, &mut b.interval, 0.01, 0.01);
-                    ch |= ui
-                        .add(
-                            DragValue::new(&mut b.probability)
-                                .speed(0.01)
-                                .range(0.0..=1.0),
-                        )
-                        .changed();
-                    if ui.small_button("−").clicked() {
-                        remove = Some(i);
-                    }
-                });
+                // No `push_id` around the row: its child Ui would be one single grid cell.
+                ch |= drag(ui, &mut b.time, 0.01, 0.0);
+                ch |= ui
+                    .add(DragValue::new(&mut b.count).range(0..=100_000))
+                    .changed();
+                ch |= ui
+                    .add(DragValue::new(&mut b.cycles).range(0..=10_000))
+                    .on_hover_text("0 = Infinite")
+                    .changed();
+                ch |= drag(ui, &mut b.interval, 0.01, 0.01);
+                ch |= ui
+                    .add(
+                        DragValue::new(&mut b.probability)
+                            .speed(0.01)
+                            .range(0.0..=1.0),
+                    )
+                    .changed();
+                if ui.small_button("−").clicked() {
+                    remove = Some(i);
+                }
                 ui.end_row();
             }
         });
@@ -1072,4 +1071,64 @@ fn renderer(
         });
         ch
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use misty_engine::particles::EmissionModule;
+
+    /// Issue #45: every burst field sits under its own column header.
+    #[test]
+    fn burst_headers_line_up_with_their_fields() {
+        let mut h = Harness::builder().with_size([420.0, 300.0]).build_ui_state(
+            |ui, em: &mut EmissionModule| {
+                emission(ui, em);
+            },
+            EmissionModule::default(),
+        );
+        h.state_mut().bursts.clear();
+        h.run();
+        for bursts in 1..=2 {
+            h.get_by_label("+ Add Burst").click();
+            h.run();
+            assert_eq!(h.state().bursts.len(), bursts);
+            let top = h.get_by_label("Time").rect().bottom();
+            let mut fields: Vec<_> = h
+                .get_all_by_role(Role::SpinButton)
+                .map(|n| n.rect())
+                .filter(|r| r.top() >= top)
+                .collect();
+            fields.sort_by(|a, b| {
+                a.top()
+                    .total_cmp(&b.top())
+                    .then(a.left().total_cmp(&b.left()))
+            });
+            assert_eq!(fields.len(), 5 * bursts);
+            for row in fields.chunks(5) {
+                for (name, field) in ["Time", "Count", "Cycles", "Interval", "Probability"]
+                    .iter()
+                    .zip(row)
+                {
+                    let header = h.get_by_label(name).rect();
+                    assert!(
+                        (header.left() - field.left()).abs() < 1.0,
+                        "{name}: header at {}, field at {}",
+                        header.left(),
+                        field.left()
+                    );
+                }
+            }
+        }
+        // The remove button still removes its own row.
+        h.state_mut().bursts[0].count = 7;
+        h.run();
+        h.get_all_by_label("−").next().unwrap().click();
+        h.run();
+        assert_eq!(h.state().bursts.len(), 1);
+        assert_ne!(h.state().bursts[0].count, 7);
+    }
 }
