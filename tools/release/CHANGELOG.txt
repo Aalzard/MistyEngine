@@ -46,6 +46,10 @@ Model import
 - Apply updates the copies already placed in open scenes, and writes extracted clips again
   after an axis or unit change (this replaces hand edits made in those clips).
 
+Particles (issue #45)
+- Fix: after Add Burst, the labels Count, Cycles, Interval and Probability were far to the
+  right of their fields.
+
 0.5.4 - Real-world scale, tropical plants, console log file (December 2026)
 --------------------------------------------------------------------------
 
